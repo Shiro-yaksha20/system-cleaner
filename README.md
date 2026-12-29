@@ -2,6 +2,10 @@
 
 SystemCleaner is a Windows desktop utility built with .NET 9 and WPF. It combines disk cleanup, system monitoring, and a modern uninstaller so users can review everything in one place before removing it.
 
+![The uninstaller, with the installed apps and what they left behind](docs/images/uninstaller.png)
+
+![The overview, with counts of apps, startup items and cleanup items](docs/images/overview.png)
+
 ---
 
 ## Capabilities
