@@ -41,14 +41,17 @@ function Press($name) {
 }
 
 try {
-    $window = $null
-    foreach ($try in 1..60) {
+    # The packaged app can show its window well before its contents, so wait for the menu and not only the window
+    $clock = [System.Diagnostics.Stopwatch]::StartNew()
+    $ready = $null
+    while (-not $ready -and $clock.Elapsed.TotalSeconds -lt 45) {
         Start-Sleep -Milliseconds 500
         if ($app.HasExited) { throw "The app closed while starting, code $($app.ExitCode)." }
         $window = $automation::RootElement.FindFirst($children, (By $automation::ProcessIdProperty $app.Id))
-        if ($window) { break }
+        if ($window) { $ready = Find TabItem 'Overview' }
     }
-    if (-not $window) { throw 'No window appeared.' }
+    if (-not $ready) { throw "The menu did not appear in 45 seconds. Window found: $([bool]$window)." }
+    Write-Host "Menu ready after $([int]$clock.Elapsed.TotalSeconds) s"
     [System.Windows.Forms.Cursor]::Position = New-Object System.Drawing.Point 0, 0 # no tooltips in the pictures
     Start-Sleep -Seconds 5
     if ($Dark) { $window.GetCurrentPattern([System.Windows.Automation.TransformPattern]::Pattern).Resize(900, 580) }
