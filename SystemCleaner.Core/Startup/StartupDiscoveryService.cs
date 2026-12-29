@@ -19,7 +19,7 @@ public sealed class StartupDiscoveryService : IStartupDiscoveryService
         RegistryView View,
         string SubKey,
         RegistryView ApprovalView,
-        string ApprovalSubKey,
+        string? ApprovalSubKey, // null for RunOnce: Windows has no on/off switch for those
         string Scope);
 
     private sealed record ApprovalLocation(
@@ -32,29 +32,23 @@ public sealed class StartupDiscoveryService : IStartupDiscoveryService
     private static readonly RegistryLocation[] RegistryLocations =
     {
         new("Registry (HKCU Run, 64-bit)", RegistryHive.CurrentUser, RegistryView.Registry64, "Software\\Microsoft\\Windows\\CurrentVersion\\Run", RegistryView.Registry64, "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run", "Current User"),
-        new("Registry (HKCU RunOnce, 64-bit)", RegistryHive.CurrentUser, RegistryView.Registry64, "Software\\Microsoft\\Windows\\CurrentVersion\\RunOnce", RegistryView.Registry64, "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\RunOnce", "Current User"),
+        new("Registry (HKCU RunOnce, 64-bit)", RegistryHive.CurrentUser, RegistryView.Registry64, "Software\\Microsoft\\Windows\\CurrentVersion\\RunOnce", RegistryView.Registry64, null, "Current User"),
         new("Registry (HKCU Run, 32-bit)", RegistryHive.CurrentUser, RegistryView.Registry32, "Software\\Microsoft\\Windows\\CurrentVersion\\Run", RegistryView.Registry64, "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run32", "Current User"),
-        new("Registry (HKCU RunOnce, 32-bit)", RegistryHive.CurrentUser, RegistryView.Registry32, "Software\\Microsoft\\Windows\\CurrentVersion\\RunOnce", RegistryView.Registry64, "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\RunOnce32", "Current User"),
+        new("Registry (HKCU RunOnce, 32-bit)", RegistryHive.CurrentUser, RegistryView.Registry32, "Software\\Microsoft\\Windows\\CurrentVersion\\RunOnce", RegistryView.Registry64, null, "Current User"),
         new("Registry (HKLM Run, 64-bit)", RegistryHive.LocalMachine, RegistryView.Registry64, "Software\\Microsoft\\Windows\\CurrentVersion\\Run", RegistryView.Registry64, "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run", "All Users"),
-        new("Registry (HKLM RunOnce, 64-bit)", RegistryHive.LocalMachine, RegistryView.Registry64, "Software\\Microsoft\\Windows\\CurrentVersion\\RunOnce", RegistryView.Registry64, "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\RunOnce", "All Users"),
+        new("Registry (HKLM RunOnce, 64-bit)", RegistryHive.LocalMachine, RegistryView.Registry64, "Software\\Microsoft\\Windows\\CurrentVersion\\RunOnce", RegistryView.Registry64, null, "All Users"),
         new("Registry (HKLM Run, 32-bit)", RegistryHive.LocalMachine, RegistryView.Registry32, "Software\\Microsoft\\Windows\\CurrentVersion\\Run", RegistryView.Registry64, "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run32", "All Users"),
-        new("Registry (HKLM RunOnce, 32-bit)", RegistryHive.LocalMachine, RegistryView.Registry32, "Software\\Microsoft\\Windows\\CurrentVersion\\RunOnce", RegistryView.Registry64, "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\RunOnce32", "All Users")
+        new("Registry (HKLM RunOnce, 32-bit)", RegistryHive.LocalMachine, RegistryView.Registry32, "Software\\Microsoft\\Windows\\CurrentVersion\\RunOnce", RegistryView.Registry64, null, "All Users")
     };
 
     private static readonly ApprovalLocation[] ApprovalLocations =
     {
         new("Current User", RegistryHive.CurrentUser, RegistryView.Registry64, "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run", "StartupApproved (HKCU Run, 64-bit)"),
         new("Current User", RegistryHive.CurrentUser, RegistryView.Registry64, "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run32", "StartupApproved (HKCU Run32, 64-bit)"),
-        new("Current User", RegistryHive.CurrentUser, RegistryView.Registry64, "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\RunOnce", "StartupApproved (HKCU RunOnce, 64-bit)"),
-        new("Current User", RegistryHive.CurrentUser, RegistryView.Registry64, "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\RunOnce32", "StartupApproved (HKCU RunOnce32, 64-bit)"),
         new("Current User", RegistryHive.CurrentUser, RegistryView.Registry32, "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run", "StartupApproved (HKCU Run, 32-bit)"),
-        new("Current User", RegistryHive.CurrentUser, RegistryView.Registry32, "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\RunOnce", "StartupApproved (HKCU RunOnce, 32-bit)"),
         new("All Users", RegistryHive.LocalMachine, RegistryView.Registry64, "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run", "StartupApproved (HKLM Run, 64-bit)"),
         new("All Users", RegistryHive.LocalMachine, RegistryView.Registry64, "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run32", "StartupApproved (HKLM Run32, 64-bit)"),
-        new("All Users", RegistryHive.LocalMachine, RegistryView.Registry64, "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\RunOnce", "StartupApproved (HKLM RunOnce, 64-bit)"),
-        new("All Users", RegistryHive.LocalMachine, RegistryView.Registry64, "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\RunOnce32", "StartupApproved (HKLM RunOnce32, 64-bit)"),
         new("All Users", RegistryHive.LocalMachine, RegistryView.Registry32, "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run", "StartupApproved (HKLM Run, 32-bit)"),
-        new("All Users", RegistryHive.LocalMachine, RegistryView.Registry32, "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\RunOnce", "StartupApproved (HKLM RunOnce, 32-bit)"),
         new("Current User", RegistryHive.CurrentUser, RegistryView.Registry64, "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\StartupFolder", "StartupApproved (HKCU Startup Folder, 64-bit)"),
         new("Current User", RegistryHive.CurrentUser, RegistryView.Registry32, "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\StartupFolder", "StartupApproved (HKCU Startup Folder, 32-bit)"),
         new("All Users", RegistryHive.LocalMachine, RegistryView.Registry64, "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\StartupFolder", "StartupApproved (HKLM Startup Folder, 64-bit)"),
@@ -98,8 +92,9 @@ public sealed class StartupDiscoveryService : IStartupDiscoveryService
                             continue;
                         }
 
-                        var stateKey = BuildApprovalStateKey(location.Hive, location.ApprovalView, location.ApprovalSubKey, location.Scope, name);
-                        var isEnabled = approvalStates.TryGetValue(stateKey, out var enabled) ? enabled : true;
+                        var isEnabled = location.ApprovalSubKey is null
+                            || !approvalStates.TryGetValue(BuildApprovalStateKey(location.Hive, location.ApprovalView, location.ApprovalSubKey, location.Scope, name), out var enabled)
+                            || enabled;
                         var rawValueName = valueName ?? string.Empty;
                         entries.Add(new StartupEntry(
                             name,
@@ -285,12 +280,8 @@ public sealed class StartupDiscoveryService : IStartupDiscoveryService
 
             using var baseKey = RegistryKey.OpenBaseKey(entry.RegistryHive.Value, approvalView.Value);
             using var approvalKey = baseKey.OpenSubKey(entry.ApprovalSubKey, writable: false);
-            if (approvalKey is null)
-            {
-                return (bool?)null;
-            }
-
-            return GetApprovalState(approvalKey, entry.RegistryValueName);
+            // Windows writes this value only after the first change, so a missing one means enabled.
+            return (approvalKey is null ? null : GetApprovalState(approvalKey, entry.RegistryValueName)) ?? (bool?)true;
         }, cancellationToken);
     }
 
@@ -346,13 +337,8 @@ public sealed class StartupDiscoveryService : IStartupDiscoveryService
                 return null;
             }
 
-            return data[0] switch
-            {
-                2 => true,
-                3 => false,
-                0 => null,
-                _ => null
-            };
+            // Odd values mean disabled (3, 7), even ones enabled (2, 6).
+            return data[0] % 2 == 0;
         }
         catch
         {

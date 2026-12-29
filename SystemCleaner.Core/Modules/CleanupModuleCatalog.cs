@@ -41,6 +41,7 @@ public static class CleanupModuleCatalog
         var rules = new List<DirectoryCleanupRule>();
         AddBrowserRules(rules, "Microsoft Edge", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Microsoft", "Edge", "User Data"));
         AddBrowserRules(rules, "Google Chrome", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Google", "Chrome", "User Data"));
+        AddBrowserRules(rules, "Brave", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "BraveSoftware", "Brave-Browser", "User Data"));
         AddFirefoxRules(rules);
 
         return new DirectoryCleanupModule(
@@ -123,7 +124,7 @@ public static class CleanupModuleCatalog
 
     private static void AddFirefoxRules(ICollection<DirectoryCleanupRule> rules)
     {
-        var profilesRoot = CombineSafe(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Mozilla", "Firefox", "Profiles");
+        var profilesRoot = CombineSafe(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Mozilla", "Firefox", "Profiles");
         if (profilesRoot is null || !Directory.Exists(profilesRoot))
         {
             return;

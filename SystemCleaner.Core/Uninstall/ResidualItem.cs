@@ -9,8 +9,7 @@ public enum ResidualItemKind
     RegistryKey,
     RegistryValue,
     Service,
-    ScheduledTask,
-    Driver
+    ScheduledTask
 }
 
 public sealed class ResidualItem
@@ -51,7 +50,4 @@ public sealed class ResidualItem
 
     public static ResidualItem ScheduledTask(string appName, string taskPath, string source) =>
         new(appName, taskPath, ResidualItemKind.ScheduledTask, source, sizeBytes: null);
-
-    public static ResidualItem Driver(string appName, string path, string source) =>
-        new(appName, path, ResidualItemKind.Driver, source, sizeBytes: null);
 }

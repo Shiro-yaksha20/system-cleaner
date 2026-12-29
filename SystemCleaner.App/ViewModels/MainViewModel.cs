@@ -240,7 +240,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     {
         try
         {
-            var settings = await _settingsService.GetAsync().ConfigureAwait(false);
+            var settings = await _settingsService.GetAsync(); // stays on the UI thread: the theme can only be applied there
             _isRestoringSettings = true;
             try
             {

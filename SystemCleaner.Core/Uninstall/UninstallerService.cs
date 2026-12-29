@@ -13,6 +13,7 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Win32;
+using SystemCleaner.Core.Utilities;
 
 namespace SystemCleaner.Core.Uninstall;
 
@@ -38,8 +39,7 @@ public sealed class UninstallerService : IUninstallerService
             new FileResidualScanner(),
             new RegistryResidualScanner(),
             new ServiceResidualScanner(),
-            new ScheduledTaskResidualScanner(),
-            new DriverResidualScanner()
+            new ScheduledTaskResidualScanner()
         };
 
         _cleanupHandlers = new IResidualCleanupHandler[]
@@ -48,8 +48,7 @@ public sealed class UninstallerService : IUninstallerService
             new FileCleanupHandler(),
             new RegistryCleanupHandler(),
             new ServiceCleanupHandler(),
-            new ScheduledTaskCleanupHandler(),
-            new DriverCleanupHandler()
+            new ScheduledTaskCleanupHandler()
         };
     }
 
@@ -133,6 +132,7 @@ public sealed class UninstallerService : IUninstallerService
         var messages = new List<string>();
         var failures = new List<string>();
         var successes = 0;
+        var removedApps = new List<InstalledApplication>();
 
         if (options.CreateRestorePoint)
         {
@@ -152,13 +152,17 @@ public sealed class UninstallerService : IUninstallerService
                 var command = ResolveCommand(app, options.Force);
                 if (!string.IsNullOrWhiteSpace(command))
                 {
-                    var executionMessage = await ExecuteUninstallCommandAsync(app, command, options.Force, cancellationToken).ConfigureAwait(false);
-                    if (!string.IsNullOrWhiteSpace(executionMessage))
+                    var exitCode = await ExecuteUninstallCommandAsync(app, command, options.Force, cancellationToken).ConfigureAwait(false);
+                    if (await WaitUntilRemovedAsync(app, exitCode, cancellationToken).ConfigureAwait(false))
                     {
-                        messages.Add(executionMessage);
+                        messages.Add($"{app.Name}: Uninstalled.");
+                        removedApps.Add(app);
+                        successes++;
                     }
-
-                    successes++;
+                    else
+                    {
+                        failures.Add($"{app.Name}: Still installed (uninstaller exit code {exitCode}). If its window is open, finish there and refresh. No leftovers were removed.");
+                    }
                 }
                 else if (!options.Force)
                 {
@@ -168,6 +172,7 @@ public sealed class UninstallerService : IUninstallerService
                 else
                 {
                     messages.Add($"{app.Name}: No native uninstaller found. Relying on powerful cleanup.");
+                    removedApps.Add(app);
                 }
             }
             catch (OperationCanceledException)
@@ -182,7 +187,7 @@ public sealed class UninstallerService : IUninstallerService
 
         if (options.ResidualCleanupMode != ResidualCleanupMode.None)
         {
-            var residuals = await FindResidualItemsAsync(targetList, cancellationToken).ConfigureAwait(false);
+            var residuals = await FindResidualItemsAsync(removedApps, cancellationToken).ConfigureAwait(false);
             if (residuals.Count > 0)
             {
                 messages.Add($"Powerful scan detected {residuals.Count} residual item(s).");
@@ -215,6 +220,12 @@ public sealed class UninstallerService : IUninstallerService
             var issues = new List<string>();
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var apps = applications.Where(app => app is not null).ToArray();
+            var targets = apps.Select(ResolveIdentity).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var otherApps = _inventoryProviders
+                .SelectMany(provider => provider.Scan(cancellationToken, issues))
+                .Where(app => !targets.Contains(ResolveIdentity(app)))
+                .ToArray();
+            var otherLocations = otherApps.Select(app => FileSystemHelper.NormalizePath(app.InstallLocation)).OfType<string>().ToArray();
 
             foreach (var app in apps)
             {
@@ -226,8 +237,15 @@ public sealed class UninstallerService : IUninstallerService
 
                     try
                     {
-                        foreach (var residual in scanner.Scan(app, cancellationToken, issues))
+                        foreach (var residual in scanner.Scan(app, ResidualNames.For(app, otherApps), cancellationToken, issues))
                         {
+                            // A folder another installed app lives in is not a leftover.
+                            if (residual.Kind == ResidualItemKind.Directory
+                                && otherLocations.Any(location => FileSystemHelper.IsSameOrInside(location, residual.Path)))
+                            {
+                                continue;
+                            }
+
                             var key = $"{residual.Kind}:{residual.Path}";
                             if (seen.Add(key))
                             {
@@ -244,13 +262,6 @@ public sealed class UninstallerService : IUninstallerService
                         issues.Add($"{scanner.Name} failed for {app.Name}: {ex.Message}");
                     }
                 }
-            }
-
-            foreach (var issue in issues)
-            {
-                // Surface scanning issues in the snapshot issues list by returning synthetic registry entries.
-                // Actual logging is handled by the caller.
-                // For now, we simply capture them as hidden residual items that can be surfaced later if needed.
             }
 
             var ordered = results
@@ -337,35 +348,7 @@ public sealed class UninstallerService : IUninstallerService
 
             try
             {
-                // For safety, we try to open the browser's extension management page
-                // Direct folder deletion can corrupt browser profiles
-                var browserSettingsUrl = extension.Browser.ToUpperInvariant() switch
-                {
-                    "CHROME" => "chrome://extensions/",
-                    "EDGE" => "edge://extensions/",
-                    "FIREFOX" => "about:addons",
-                    _ => null
-                };
-
-                if (!string.IsNullOrEmpty(browserSettingsUrl))
-                {
-                    // Try to open browser extension settings
-                    try
-                    {
-                        Process.Start(new ProcessStartInfo
-                        {
-                            FileName = browserSettingsUrl,
-                            UseShellExecute = true
-                        });
-                    }
-                    catch
-                    {
-                        // Browser might not be installed or URL scheme not registered
-                    }
-                }
-
-                // Only delete if this is a standalone extension file (like Firefox .xpi)
-                // NOT a folder that's part of the browser profile
+                // Chrome and Edge extensions are not deleted here: that can corrupt the browser profile.
                 if (File.Exists(extension.Location) &&
                     extension.Location.EndsWith(".xpi", StringComparison.OrdinalIgnoreCase))
                 {
@@ -373,10 +356,7 @@ public sealed class UninstallerService : IUninstallerService
                     return true;
                 }
 
-                // For Chrome/Edge extension folders, we DON'T delete them directly
-                // as this can corrupt the browser profile. User should remove via browser UI.
-                // Return true to indicate we've handled it (by opening the settings page)
-                return !string.IsNullOrEmpty(browserSettingsUrl);
+                return false;
             }
             catch
             {
@@ -415,87 +395,66 @@ public sealed class UninstallerService : IUninstallerService
 
         if (force && !string.IsNullOrWhiteSpace(app.ProductCode))
         {
-            return $"msiexec.exe /x {app.ProductCode} /qn";
+            return $"msiexec.exe /X{app.ProductCode} /qn";
         }
 
         return null;
     }
 
-    private static async Task<string> ExecuteUninstallCommandAsync(InstalledApplication app, string command, bool force, CancellationToken cancellationToken)
+    private static async Task<int> ExecuteUninstallCommandAsync(InstalledApplication app, string command, bool force, CancellationToken cancellationToken)
     {
-        var startInfo = BuildProcessStartInfo(command);
-        using var process = Process.Start(startInfo);
-        if (process is null)
+        var (fileName, arguments) = UninstallCommand.Split(command);
+
+        // The shell shows the administrator prompt when the uninstaller needs one.
+        using var process = Process.Start(new ProcessStartInfo(fileName, arguments) { UseShellExecute = true })
+            ?? throw new InvalidOperationException("Unable to start the uninstaller.");
+
+        var timeout = TimeSpan.FromMinutes(force ? 5 : 12);
+        using var timeoutSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeoutSource.CancelAfter(timeout);
+        try
         {
-            throw new InvalidOperationException($"{app.Name}: Unable to start uninstall process.");
+            await process.WaitForExitAsync(timeoutSource.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            // It is left running: stopping an uninstaller halfway can break the app for good.
+            throw new System.TimeoutException($"The uninstaller is still running after {timeout.TotalMinutes:F0} minutes. Finish it, then refresh.");
         }
 
-        var timeout = force ? TimeSpan.FromMinutes(5) : TimeSpan.FromMinutes(12);
-        var exited = await WaitForExitAsync(process, timeout, cancellationToken).ConfigureAwait(false);
-        if (!exited)
-        {
-            try
-            {
-                process.Kill(entireProcessTree: true);
-            }
-            catch
-            {
-            }
-
-            throw new System.TimeoutException($"{app.Name}: Uninstall command timed out after {timeout.TotalMinutes:F0} minute(s).");
-        }
-
-        return $"{app.Name}: Uninstaller exited with code {process.ExitCode}.";
+        return process.ExitCode;
     }
 
-    private static ProcessStartInfo BuildProcessStartInfo(string command)
+    /// <summary>
+    /// An app counts as removed when its uninstall entry is gone. The exit code alone is not proof:
+    /// many uninstallers hand over to a second process and exit at once, or exit normally after a cancel.
+    /// </summary>
+    private static async Task<bool> WaitUntilRemovedAsync(InstalledApplication app, int exitCode, CancellationToken cancellationToken)
     {
-        var expanded = Environment.ExpandEnvironmentVariables(command ?? string.Empty).Trim();
-
-        // Detect if this is an MSI uninstall or a direct executable
-        if (expanded.StartsWith("msiexec", StringComparison.OrdinalIgnoreCase) ||
-            expanded.StartsWith("\"", StringComparison.Ordinal) ||
-            (expanded.Length > 2 && expanded[1] == ':'))
+        var deadline = DateTime.UtcNow.AddSeconds(exitCode == 0 ? 30 : 0);
+        while (RegistryKeyExists(app.RegistryKeyPath))
         {
-            // For MSI or quoted/direct paths, run directly through cmd
-            return new ProcessStartInfo
+            if (DateTime.UtcNow >= deadline)
             {
-                FileName = "cmd.exe",
-                Arguments = string.IsNullOrEmpty(expanded) ? string.Empty : $"/c \"{expanded}\"",
-                UseShellExecute = false,
-                CreateNoWindow = true
-            };
+                return false;
+            }
+
+            await Task.Delay(500, cancellationToken).ConfigureAwait(false);
         }
 
-        // For other commands, wrap in quotes to prevent injection
-        return new ProcessStartInfo
-        {
-            FileName = "cmd.exe",
-            Arguments = string.IsNullOrEmpty(expanded) ? string.Empty : $"/c {expanded}",
-            UseShellExecute = false,
-            CreateNoWindow = true
-        };
+        return true;
     }
 
-    private static async Task<bool> WaitForExitAsync(Process process, TimeSpan timeout, CancellationToken cancellationToken)
+    private static bool RegistryKeyExists(string path)
     {
-        if (process.HasExited)
+        if (!RegistryTarget.TryParse(path, out var hive, out var keyPath, out _))
         {
-            return true;
+            return false;
         }
 
-        using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        var delayTask = Task.Delay(timeout, linkedCts.Token);
-        var waitTask = process.WaitForExitAsync(linkedCts.Token);
-        var completed = await Task.WhenAny(delayTask, waitTask).ConfigureAwait(false);
-        if (completed == waitTask)
-        {
-            linkedCts.Cancel();
-            await waitTask.ConfigureAwait(false);
-            return true;
-        }
-
-        return false;
+        using var baseKey = RegistryKey.OpenBaseKey(hive, RegistryView.Registry64);
+        using var key = baseKey.OpenSubKey(keyPath);
+        return key is not null;
     }
 
     private static string TryCreateRestorePoint()
@@ -525,12 +484,12 @@ public sealed class UninstallerService : IUninstallerService
 
     private sealed class RegistrySoftwareInventoryProvider : ISoftwareInventoryProvider
     {
-        private static readonly (RegistryHive Hive, RegistryView View, string Path)[] RegistryLocations =
+        // All paths are read in the 64-bit view, so a path means the same key when it is deleted later.
+        private static readonly (RegistryHive Hive, string Path)[] RegistryLocations =
         {
-            (RegistryHive.LocalMachine, RegistryView.Registry64, @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall"),
-            (RegistryHive.LocalMachine, RegistryView.Registry32, @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall"),
-            (RegistryHive.CurrentUser, RegistryView.Registry64, @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall"),
-            (RegistryHive.CurrentUser, RegistryView.Registry32, @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall")
+            (RegistryHive.LocalMachine, @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall"),
+            (RegistryHive.LocalMachine, @"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall"),
+            (RegistryHive.CurrentUser, @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall")
         };
 
         public string Name => "Registry";
@@ -548,7 +507,7 @@ public sealed class UninstallerService : IUninstallerService
                 }
                 catch (Exception ex)
                 {
-                    issues.Add($"Registry scan failed for {location.Hive} ({location.View}): {ex.Message}");
+                    issues.Add($"Registry scan failed for {location.Hive}\\{location.Path}: {ex.Message}");
                     continue;
                 }
 
@@ -559,11 +518,11 @@ public sealed class UninstallerService : IUninstallerService
             }
         }
 
-        private static List<InstalledApplication> EnumerateLocation((RegistryHive Hive, RegistryView View, string Path) location, CancellationToken token)
+        private static List<InstalledApplication> EnumerateLocation((RegistryHive Hive, string Path) location, CancellationToken token)
         {
             var results = new List<InstalledApplication>();
 
-            using var baseKey = RegistryKey.OpenBaseKey(location.Hive, location.View);
+            using var baseKey = RegistryKey.OpenBaseKey(location.Hive, RegistryView.Registry64);
             using var uninstallKey = baseKey.OpenSubKey(location.Path);
             if (uninstallKey is null)
             {
@@ -586,7 +545,7 @@ public sealed class UninstallerService : IUninstallerService
                     continue;
                 }
 
-                var systemComponent = Convert.ToInt32(appKey.GetValue("SystemComponent", 0)) == 1;
+                var systemComponent = appKey.GetValue("SystemComponent") is 1;
                 if (systemComponent)
                 {
                     continue;
@@ -597,10 +556,10 @@ public sealed class UninstallerService : IUninstallerService
                 var installLocation = Convert.ToString(appKey.GetValue("InstallLocation"));
                 var uninstallString = Convert.ToString(appKey.GetValue("UninstallString"));
                 var quietUninstallString = Convert.ToString(appKey.GetValue("QuietUninstallString"));
-                var productCode = Convert.ToString(appKey.GetValue("ProductID"));
+                var productCode = Guid.TryParse(subKeyName, out _) ? subKeyName : null;
                 var estimatedSize = TryReadEstimatedSize(appKey);
                 var installDate = TryParseInstallDate(Convert.ToString(appKey.GetValue("InstallDate")));
-                var registryPath = $"{location.Hive}\\{location.Path}\\{subKeyName}";
+                var registryPath = $"{RegistryTarget.HiveName(location.Hive)}\\{location.Path}\\{subKeyName}";
 
                 results.Add(new InstalledApplication(
                     displayName,
@@ -614,7 +573,7 @@ public sealed class UninstallerService : IUninstallerService
                     systemComponent,
                     installDate,
                     estimatedSize,
-                    LooksLikeWindowsApp(installLocation, uninstallString, quietUninstallString, productCode)));
+                    LooksLikeWindowsApp(installLocation, uninstallString, quietUninstallString)));
             }
 
             return results;
@@ -662,7 +621,7 @@ public sealed class UninstallerService : IUninstallerService
             return null;
         }
 
-        private static bool LooksLikeWindowsApp(string? installLocation, string? uninstallString, string? quietUninstallString, string? productCode)
+        private static bool LooksLikeWindowsApp(string? installLocation, string? uninstallString, string? quietUninstallString)
         {
             if (!string.IsNullOrWhiteSpace(installLocation) && installLocation.IndexOf("WindowsApps", StringComparison.OrdinalIgnoreCase) >= 0)
             {
@@ -675,11 +634,6 @@ public sealed class UninstallerService : IUninstallerService
             }
 
             if (!string.IsNullOrWhiteSpace(quietUninstallString) && quietUninstallString.IndexOf("AppXDeploymentClient", StringComparison.OrdinalIgnoreCase) >= 0)
-            {
-                return true;
-            }
-
-            if (!string.IsNullOrWhiteSpace(productCode) && productCode.StartsWith("AppX", StringComparison.OrdinalIgnoreCase))
             {
                 return true;
             }
@@ -844,7 +798,9 @@ public sealed class UninstallerService : IUninstallerService
                     var value = nameProperty.GetString();
                     if (!string.IsNullOrWhiteSpace(value))
                     {
-                        return value;
+                        return value.StartsWith("__MSG_", StringComparison.Ordinal)
+                            ? TryReadLocalizedName(manifestPath, document.RootElement, value)
+                            : value;
                     }
                 }
             }
@@ -857,11 +813,30 @@ public sealed class UninstallerService : IUninstallerService
         }
     }
 
+    /// <summary>
+    /// Store extensions keep their name in a language file and only put "__MSG_key__" in the manifest.
+    /// </summary>
+    private static string? TryReadLocalizedName(string manifestPath, JsonElement manifest, string placeholder)
+    {
+        var key = placeholder["__MSG_".Length..].TrimEnd('_');
+        if (!manifest.TryGetProperty("default_locale", out var locale) || Path.GetDirectoryName(manifestPath) is not { } folder)
+        {
+            return null;
+        }
+
+        using var stream = File.OpenRead(Path.Combine(folder, "_locales", locale.GetString() ?? "en", "messages.json"));
+        using var messages = JsonDocument.Parse(stream);
+        return messages.RootElement.EnumerateObject()
+            .Where(entry => entry.Name.Equals(key, StringComparison.OrdinalIgnoreCase))
+            .Select(entry => entry.Value.GetProperty("message").GetString())
+            .FirstOrDefault();
+    }
+
     private interface IResidualScanner
     {
         string Name { get; }
 
-        IEnumerable<ResidualItem> Scan(InstalledApplication app, CancellationToken cancellationToken, ICollection<string> issues);
+        IEnumerable<ResidualItem> Scan(InstalledApplication app, string[] names, CancellationToken cancellationToken, ICollection<string> issues);
     }
 
     private sealed class FileResidualScanner : IResidualScanner
@@ -877,22 +852,16 @@ public sealed class UninstallerService : IUninstallerService
 
         public string Name => "File System";
 
-        public IEnumerable<ResidualItem> Scan(InstalledApplication app, CancellationToken cancellationToken, ICollection<string> issues)
+        public IEnumerable<ResidualItem> Scan(InstalledApplication app, string[] names, CancellationToken cancellationToken, ICollection<string> issues)
         {
-            var tokens = ResidualTokenBuilder.Build(app);
-            if (tokens.Length == 0)
-            {
-                yield break;
-            }
-
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
             if (!string.IsNullOrWhiteSpace(app.InstallLocation))
             {
-                var normalized = ResidualTokenBuilder.NormalizePath(app.InstallLocation);
-                if (!string.IsNullOrWhiteSpace(normalized) && Directory.Exists(normalized) && seen.Add(normalized))
+                var normalized = FileSystemHelper.NormalizePath(app.InstallLocation);
+                if (!string.IsNullOrWhiteSpace(normalized) && Directory.Exists(normalized) && !FileSystemHelper.IsSharedFolder(normalized) && seen.Add(normalized))
                 {
-                    yield return ResidualItem.Directory(app.Name, normalized, "Install Location", ResidualTokenBuilder.TryGetDirectorySize(normalized));
+                    yield return ResidualItem.Directory(app.Name, normalized, "Install Location", ResidualSize.OfDirectory(normalized));
                 }
             }
 
@@ -922,24 +891,18 @@ public sealed class UninstallerService : IUninstallerService
                     cancellationToken.ThrowIfCancellationRequested();
 
                     var name = Path.GetFileName(directory) ?? string.Empty;
-                    var normalizedName = ResidualTokenBuilder.NormalizeForComparison(name);
-                    if (string.IsNullOrEmpty(normalizedName))
+                    if (!names.Contains(ResidualNames.Normalize(name)))
                     {
                         continue;
                     }
 
-                    if (!tokens.Any(token => normalizedName.Contains(token, StringComparison.Ordinal)))
+                    var normalizedPath = FileSystemHelper.NormalizePath(directory);
+                    if (string.IsNullOrWhiteSpace(normalizedPath) || FileSystemHelper.IsSharedFolder(normalizedPath) || !seen.Add(normalizedPath))
                     {
                         continue;
                     }
 
-                    var normalizedPath = ResidualTokenBuilder.NormalizePath(directory);
-                    if (string.IsNullOrWhiteSpace(normalizedPath) || !seen.Add(normalizedPath))
-                    {
-                        continue;
-                    }
-
-                    yield return ResidualItem.Directory(app.Name, normalizedPath, source, ResidualTokenBuilder.TryGetDirectorySize(normalizedPath));
+                    yield return ResidualItem.Directory(app.Name, normalizedPath, source, ResidualSize.OfDirectory(normalizedPath));
                 }
 
                 IEnumerable<string> files;
@@ -955,25 +918,18 @@ public sealed class UninstallerService : IUninstallerService
                 foreach (var file in files)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    var fileName = Path.GetFileName(file) ?? string.Empty;
-                    var normalizedFileName = ResidualTokenBuilder.NormalizeForComparison(fileName);
-                    if (string.IsNullOrEmpty(normalizedFileName))
+                    if (!names.Contains(ResidualNames.Normalize(Path.GetFileNameWithoutExtension(file))))
                     {
                         continue;
                     }
 
-                    if (!tokens.Any(token => normalizedFileName.Contains(token, StringComparison.Ordinal)))
-                    {
-                        continue;
-                    }
-
-                    var normalizedPath = ResidualTokenBuilder.NormalizePath(file);
+                    var normalizedPath = FileSystemHelper.NormalizePath(file);
                     if (string.IsNullOrWhiteSpace(normalizedPath) || !seen.Add(normalizedPath))
                     {
                         continue;
                     }
 
-                    yield return ResidualItem.File(app.Name, normalizedPath, source, ResidualTokenBuilder.TryGetFileSize(normalizedPath));
+                    yield return ResidualItem.File(app.Name, normalizedPath, source, ResidualSize.OfFile(normalizedPath));
                 }
             }
         }
@@ -993,111 +949,76 @@ public sealed class UninstallerService : IUninstallerService
 
     private sealed class RegistryResidualScanner : IResidualScanner
     {
-        private static readonly (RegistryHive Hive, RegistryView View, string Root)[] Roots =
-        {
-            (RegistryHive.CurrentUser, RegistryView.Registry64, @"Software"),
-            (RegistryHive.CurrentUser, RegistryView.Registry32, @"Software"),
-            (RegistryHive.LocalMachine, RegistryView.Registry64, @"SOFTWARE"),
-            (RegistryHive.LocalMachine, RegistryView.Registry32, @"SOFTWARE")
-        };
+        // Keys of Windows itself, or of every app at once.
+        private static readonly string[] SkippedVendors = { "Microsoft", "Classes", "Policies", "WOW6432Node" };
 
         public string Name => "Registry";
 
-        public IEnumerable<ResidualItem> Scan(InstalledApplication app, CancellationToken cancellationToken, ICollection<string> issues)
+        public IEnumerable<ResidualItem> Scan(InstalledApplication app, string[] names, CancellationToken cancellationToken, ICollection<string> issues)
         {
-            var tokens = ResidualTokenBuilder.Build(app);
-            if (tokens.Length == 0)
+            if (RegistryKeyExists(app.RegistryKeyPath))
             {
-                yield break;
+                yield return ResidualItem.RegistryKey(app.Name, app.RegistryKeyPath, "Uninstall entry");
             }
 
-            foreach (var (hive, view, rootPath) in Roots)
+            foreach (var hive in new[] { RegistryHive.CurrentUser, RegistryHive.LocalMachine })
             {
-                cancellationToken.ThrowIfCancellationRequested();
+                using var baseKey = RegistryKey.OpenBaseKey(hive, RegistryView.Registry64);
 
-                List<ResidualItem> residuals;
-                try
+                foreach (var root in new[] { @"SOFTWARE", @"SOFTWARE\WOW6432Node" })
                 {
-                    residuals = EnumerateRoot(app, hive, view, rootPath, tokens, cancellationToken);
-                }
-                catch (Exception ex)
-                {
-                    issues.Add($"Registry scan failed for {hive} ({view}): {ex.Message}");
-                    continue;
-                }
+                    // Apps keep their settings in SOFTWARE\App or SOFTWARE\Vendor\App.
+                    foreach (var vendor in SubKeyNames(baseKey, root).Except(SkippedVendors, StringComparer.OrdinalIgnoreCase))
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
 
-                foreach (var residual in residuals)
-                {
-                    yield return residual;
+                        var vendorPath = $"{root}\\{vendor}";
+                        if (names.Contains(ResidualNames.Normalize(vendor)))
+                        {
+                            yield return ResidualItem.RegistryKey(app.Name, $"{RegistryTarget.HiveName(hive)}\\{vendorPath}", "Registry");
+                            continue;
+                        }
+
+                        foreach (var product in SubKeyNames(baseKey, vendorPath).Where(product => names.Contains(ResidualNames.Normalize(product))))
+                        {
+                            yield return ResidualItem.RegistryKey(app.Name, $"{RegistryTarget.HiveName(hive)}\\{vendorPath}\\{product}", "Registry");
+                        }
+                    }
+
+                    var runPath = $@"{root}\Microsoft\Windows\CurrentVersion\Run";
+                    foreach (var valueName in ValuesInside(baseKey, runPath, app.InstallLocation))
+                    {
+                        yield return ResidualItem.RegistryValue(app.Name, $"{RegistryTarget.HiveName(hive)}\\{runPath}::{valueName}", "Startup entry");
+                    }
                 }
             }
         }
 
-        private static List<ResidualItem> EnumerateRoot(InstalledApplication app, RegistryHive hive, RegistryView view, string rootPath, string[] tokens, CancellationToken token)
+        private static string[] SubKeyNames(RegistryKey baseKey, string path)
         {
-            var results = new List<ResidualItem>();
-
-            using var baseKey = RegistryKey.OpenBaseKey(hive, view);
-            using var rootKey = baseKey.OpenSubKey(rootPath);
-            if (rootKey is null)
+            try
             {
-                return results;
+                using var key = baseKey.OpenSubKey(path);
+                return key?.GetSubKeyNames() ?? Array.Empty<string>();
             }
-
-            EnumerateKeys(app, rootKey, $"{hive}\\{rootPath}", tokens, token, results);
-            return results;
+            catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException or IOException)
+            {
+                return Array.Empty<string>();
+            }
         }
 
-        private static void EnumerateKeys(InstalledApplication app, RegistryKey key, string currentPath, string[] tokens, CancellationToken token, ICollection<ResidualItem> sink)
+        private static string[] ValuesInside(RegistryKey baseKey, string path, string? installLocation)
         {
-            var shortPath = ResidualTokenBuilder.NormalizeForComparison(Path.GetFileName(currentPath) ?? string.Empty);
-            if (tokens.Any(tokenValue => shortPath.Contains(tokenValue, StringComparison.Ordinal)))
+            var folder = FileSystemHelper.NormalizePath(installLocation);
+            if (folder is null || FileSystemHelper.IsSharedFolder(folder))
             {
-                sink.Add(ResidualItem.RegistryKey(app.Name, currentPath, "Registry"));
+                return Array.Empty<string>();
             }
 
-            foreach (var valueName in key.GetValueNames())
-            {
-                token.ThrowIfCancellationRequested();
-
-                try
-                {
-                    var value = key.GetValue(valueName);
-                    if (value is null)
-                    {
-                        continue;
-                    }
-
-                    var serialized = Convert.ToString(value);
-                    if (string.IsNullOrWhiteSpace(serialized))
-                    {
-                        continue;
-                    }
-
-                    var normalized = ResidualTokenBuilder.NormalizeForComparison(serialized);
-                    if (tokens.Any(tokenValue => normalized.Contains(tokenValue, StringComparison.Ordinal)))
-                    {
-                        sink.Add(ResidualItem.RegistryValue(app.Name, $"{currentPath}::{valueName}", "Registry Value"));
-                    }
-                }
-                catch
-                {
-                }
-            }
-
-            foreach (var subKeyName in key.GetSubKeyNames())
-            {
-                token.ThrowIfCancellationRequested();
-
-                using var subKey = key.OpenSubKey(subKeyName);
-                if (subKey is null)
-                {
-                    continue;
-                }
-
-                var nextPath = $"{currentPath}\\{subKeyName}";
-                EnumerateKeys(app, subKey, nextPath, tokens, token, sink);
-            }
+            using var key = baseKey.OpenSubKey(path);
+            return key?.GetValueNames()
+                .Where(name => key.GetValue(name) is string command && command.TrimStart('"').StartsWith(folder + "\\", StringComparison.OrdinalIgnoreCase))
+                .ToArray() ?? Array.Empty<string>();
         }
     }
 
@@ -1105,14 +1026,8 @@ public sealed class UninstallerService : IUninstallerService
     {
         public string Name => "Windows Services";
 
-        public IEnumerable<ResidualItem> Scan(InstalledApplication app, CancellationToken cancellationToken, ICollection<string> issues)
+        public IEnumerable<ResidualItem> Scan(InstalledApplication app, string[] names, CancellationToken cancellationToken, ICollection<string> issues)
         {
-            var tokens = ResidualTokenBuilder.Build(app);
-            if (tokens.Length == 0)
-            {
-                yield break;
-            }
-
             ServiceController[] services;
             try
             {
@@ -1128,9 +1043,7 @@ public sealed class UninstallerService : IUninstallerService
             {
                 cancellationToken.ThrowIfCancellationRequested();
 
-                var name = ResidualTokenBuilder.NormalizeForComparison(service.ServiceName);
-                var display = ResidualTokenBuilder.NormalizeForComparison(service.DisplayName);
-                if (tokens.Any(token => name.Contains(token, StringComparison.Ordinal) || display.Contains(token, StringComparison.Ordinal)))
+                if (names.Contains(ResidualNames.Normalize(service.ServiceName)) || names.Contains(ResidualNames.Normalize(service.DisplayName)))
                 {
                     yield return ResidualItem.Service(app.Name, service.ServiceName, "Service Controller");
                 }
@@ -1142,14 +1055,8 @@ public sealed class UninstallerService : IUninstallerService
     {
         public string Name => "Scheduled Tasks";
 
-        public IEnumerable<ResidualItem> Scan(InstalledApplication app, CancellationToken cancellationToken, ICollection<string> issues)
+        public IEnumerable<ResidualItem> Scan(InstalledApplication app, string[] names, CancellationToken cancellationToken, ICollection<string> issues)
         {
-            var tokens = ResidualTokenBuilder.Build(app);
-            if (tokens.Length == 0)
-            {
-                yield break;
-            }
-
             var systemRoot = Environment.GetFolderPath(Environment.SpecialFolder.System);
             if (string.IsNullOrWhiteSpace(systemRoot))
             {
@@ -1166,69 +1073,16 @@ public sealed class UninstallerService : IUninstallerService
                 }
             }
 
-            foreach (var taskFile in Directory.EnumerateFiles(tasksRoot, "*", SearchOption.AllDirectories))
+            foreach (var taskFile in FileSystemHelper.EnumerateFiles(tasksRoot).Select(file => file.FullName))
             {
                 cancellationToken.ThrowIfCancellationRequested();
 
-                var fileName = Path.GetFileName(taskFile) ?? string.Empty;
-                var normalized = ResidualTokenBuilder.NormalizeForComparison(fileName);
-                if (!tokens.Any(token => normalized.Contains(token, StringComparison.Ordinal)))
+                if (!names.Contains(ResidualNames.Normalize(Path.GetFileName(taskFile))))
                 {
                     continue;
                 }
 
                 yield return ResidualItem.ScheduledTask(app.Name, taskFile, "Scheduled Task");
-            }
-        }
-    }
-
-    private sealed class DriverResidualScanner : IResidualScanner
-    {
-        public string Name => "Drivers";
-
-        public IEnumerable<ResidualItem> Scan(InstalledApplication app, CancellationToken cancellationToken, ICollection<string> issues)
-        {
-            var tokens = ResidualTokenBuilder.Build(app);
-            if (tokens.Length == 0)
-            {
-                yield break;
-            }
-
-            foreach (var root in EnumerateDriverRoots())
-            {
-                if (!Directory.Exists(root))
-                {
-                    continue;
-                }
-
-                foreach (var file in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories))
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-
-                    var fileName = Path.GetFileName(file) ?? string.Empty;
-                    var normalized = ResidualTokenBuilder.NormalizeForComparison(fileName);
-                    if (!tokens.Any(token => normalized.Contains(token, StringComparison.Ordinal)))
-                    {
-                        continue;
-                    }
-
-                    yield return ResidualItem.Driver(app.Name, file, "Driver Store");
-                }
-            }
-        }
-
-        private static IEnumerable<string> EnumerateDriverRoots()
-        {
-            var systemRoot = Environment.GetFolderPath(Environment.SpecialFolder.System);
-            if (!string.IsNullOrWhiteSpace(systemRoot))
-            {
-                yield return Path.Combine(systemRoot, "drivers");
-            }
-
-            var windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
-            if (!string.IsNullOrWhiteSpace(windows))
-            {
-                yield return Path.Combine(windows, "System32", "DriverStore", "FileRepository");
             }
         }
     }
@@ -1246,6 +1100,11 @@ public sealed class UninstallerService : IUninstallerService
 
         public bool Cleanup(ResidualItem item, ResidualCleanupOptions options)
         {
+            if (FileSystemHelper.IsSharedFolder(item.Path))
+            {
+                throw new InvalidOperationException("this folder is shared with other apps or Windows.");
+            }
+
             if (Directory.Exists(item.Path))
             {
                 Directory.Delete(item.Path, recursive: true);
@@ -1317,89 +1176,44 @@ public sealed class UninstallerService : IUninstallerService
 
         public bool Cleanup(ResidualItem item, ResidualCleanupOptions options)
         {
-            if (!TryParseRegistryTarget(item.Path, out var hive, out var keyPath, out var valueName, out var isValue))
+            if (!RegistryTarget.TryParse(item.Path, out var hive, out var keyPath, out var valueName))
+            {
+                throw new InvalidOperationException("the registry path is not valid.");
+            }
+
+            using var baseKey = RegistryKey.OpenBaseKey(hive, RegistryView.Registry64);
+            using var key = baseKey.OpenSubKey(keyPath, writable: valueName is not null);
+            if (key is null || (valueName is not null && key.GetValue(valueName) is null))
             {
                 return false;
             }
 
-            // Try both registry views (64-bit and 32-bit) for compatibility
-            foreach (var view in new[] { RegistryView.Registry64, RegistryView.Registry32 })
+            if (valueName is not null)
             {
-                try
-                {
-                    using var baseKey = RegistryKey.OpenBaseKey(hive, view);
-                    if (baseKey is null)
-                    {
-                        continue;
-                    }
-
-                    if (isValue)
-                    {
-                        using var key = baseKey.OpenSubKey(keyPath, writable: true);
-                        if (key is null)
-                        {
-                            continue;
-                        }
-
-                        key.DeleteValue(valueName!, throwOnMissingValue: false);
-                        return true;
-                    }
-                    else
-                    {
-                        // Check if key exists before trying to delete
-                        using var testKey = baseKey.OpenSubKey(keyPath);
-                        if (testKey is null)
-                        {
-                            continue;
-                        }
-
-                        baseKey.DeleteSubKeyTree(keyPath, throwOnMissingSubKey: false);
-                        return true;
-                    }
-                }
-                catch
-                {
-                    // Try next view
-                }
+                key.DeleteValue(valueName);
+            }
+            else
+            {
+                baseKey.DeleteSubKeyTree(keyPath);
             }
 
-            return false;
+            return true;
+        }
+    }
+
+    private static void RunTool(string fileName, params string[] arguments)
+    {
+        using var process = Process.Start(new ProcessStartInfo(fileName, arguments) { UseShellExecute = false, CreateNoWindow = true })
+            ?? throw new InvalidOperationException($"{fileName} did not start.");
+
+        if (!process.WaitForExit(30000))
+        {
+            throw new System.TimeoutException($"{fileName} did not finish.");
         }
 
-        private static bool TryParseRegistryTarget(string raw, out RegistryHive hive, out string keyPath, out string? valueName, out bool isValue)
+        if (process.ExitCode != 0)
         {
-            hive = RegistryHive.LocalMachine;
-            keyPath = string.Empty;
-            valueName = null;
-            isValue = false;
-
-            if (string.IsNullOrWhiteSpace(raw))
-            {
-                return false;
-            }
-
-            var dividerIndex = raw.IndexOf("::", StringComparison.Ordinal);
-            if (dividerIndex >= 0)
-            {
-                valueName = raw[(dividerIndex + 2)..];
-                raw = raw[..dividerIndex];
-                isValue = true;
-            }
-
-            var hiveSeparator = raw.IndexOf('\\');
-            if (hiveSeparator < 0)
-            {
-                return false;
-            }
-
-            var hiveName = raw[..hiveSeparator];
-            keyPath = raw[(hiveSeparator + 1)..];
-
-            hive = hiveName.Equals("HKEY_CURRENT_USER", StringComparison.OrdinalIgnoreCase)
-                ? RegistryHive.CurrentUser
-                : RegistryHive.LocalMachine;
-
-            return !string.IsNullOrWhiteSpace(keyPath);
+            throw new InvalidOperationException($"{fileName} failed with code {process.ExitCode}. Administrator rights may be needed.");
         }
     }
 
@@ -1409,50 +1223,17 @@ public sealed class UninstallerService : IUninstallerService
 
         public bool Cleanup(ResidualItem item, ResidualCleanupOptions options)
         {
-            // First try to stop the service if it's running
             try
             {
-                var stopInfo = new ProcessStartInfo
-                {
-                    FileName = "sc.exe",
-                    Arguments = $"stop \"{item.Path}\"",
-                    UseShellExecute = false,
-                    CreateNoWindow = true
-                };
-
-                using var stopProcess = Process.Start(stopInfo);
-                stopProcess?.WaitForExit(15000); // 15 second timeout for stop
+                RunTool("sc.exe", "stop", item.Path);
             }
-            catch
+            catch (InvalidOperationException)
             {
-                // Service might not be running, continue with deletion
+                // Not running: it can still be deleted.
             }
 
-            // Now delete the service
-            var processInfo = new ProcessStartInfo
-            {
-                FileName = "sc.exe",
-                Arguments = $"delete \"{item.Path}\"",
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                RedirectStandardError = true
-            };
-
-            try
-            {
-                using var process = Process.Start(processInfo);
-                if (process is null)
-                {
-                    return false;
-                }
-
-                process.WaitForExit(30000); // 30 second timeout
-                return process.ExitCode == 0;
-            }
-            catch
-            {
-                return false;
-            }
+            RunTool("sc.exe", "delete", item.Path);
+            return true;
         }
     }
 
@@ -1462,245 +1243,53 @@ public sealed class UninstallerService : IUninstallerService
 
         public bool Cleanup(ResidualItem item, ResidualCleanupOptions options)
         {
-            // Extract task name from the file path
-            // Path format: C:\Windows\System32\Tasks\TaskName or nested like Tasks\Folder\TaskName
+            // The file path below System32\Tasks is the task's own name, folders included.
             var tasksRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "Tasks");
-            var relativePath = item.Path;
-
-            if (item.Path.StartsWith(tasksRoot, StringComparison.OrdinalIgnoreCase))
-            {
-                relativePath = item.Path.Substring(tasksRoot.Length).TrimStart(Path.DirectorySeparatorChar);
-            }
-
-            // Replace directory separators with backslashes for task path
-            var taskPath = "\\" + relativePath.Replace(Path.AltDirectorySeparatorChar, Path.DirectorySeparatorChar);
-
-            // Use schtasks to properly delete the scheduled task
-            var processInfo = new ProcessStartInfo
-            {
-                FileName = "schtasks.exe",
-                Arguments = $"/Delete /TN \"{taskPath}\" /F",
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                RedirectStandardError = true
-            };
-
-            try
-            {
-                using var process = Process.Start(processInfo);
-                if (process is null)
-                {
-                    return false;
-                }
-
-                process.WaitForExit(30000); // 30 second timeout
-                return process.ExitCode == 0;
-            }
-            catch
-            {
-                // Fallback: try to delete the file directly (less safe but may work)
-                if (File.Exists(item.Path))
-                {
-                    try
-                    {
-                        File.Delete(item.Path);
-                        return true;
-                    }
-                    catch
-                    {
-                        return false;
-                    }
-                }
-                return false;
-            }
+            RunTool("schtasks.exe", "/Delete", "/TN", "\\" + Path.GetRelativePath(tasksRoot, item.Path), "/F");
+            return true;
         }
     }
 
-    private sealed class DriverCleanupHandler : IResidualCleanupHandler
+    private static class RegistryTarget
     {
-        public bool CanHandle(ResidualItemKind kind) => kind == ResidualItemKind.Driver;
+        public static string HiveName(RegistryHive hive) =>
+            hive == RegistryHive.CurrentUser ? "HKEY_CURRENT_USER" : "HKEY_LOCAL_MACHINE";
 
-        public bool Cleanup(ResidualItem item, ResidualCleanupOptions options)
+        /// <summary>
+        /// Reads "HKEY_...\key" or "HKEY_...\key::value". An unknown hive is refused, never guessed.
+        /// </summary>
+        public static bool TryParse(string raw, out RegistryHive hive, out string keyPath, out string? valueName)
         {
-            // Check if this is a driver in the DriverStore (staged driver)
-            if (item.Path.Contains("DriverStore", StringComparison.OrdinalIgnoreCase) &&
-                item.Path.Contains("FileRepository", StringComparison.OrdinalIgnoreCase))
-            {
-                // Try to find the .inf file in this driver package folder
-                var driverFolder = Path.GetDirectoryName(item.Path);
-                if (string.IsNullOrEmpty(driverFolder) || !Directory.Exists(driverFolder))
-                {
-                    return false;
-                }
+            var parts = raw.Split("::", 2);
+            valueName = parts.Length == 2 ? parts[1] : null;
 
-                // Look for .inf file to identify the driver package
-                var infFiles = Directory.GetFiles(driverFolder, "*.inf", SearchOption.TopDirectoryOnly);
-                if (infFiles.Length == 0)
-                {
-                    // No inf file found, cannot safely remove driver
-                    return false;
-                }
+            var separator = parts[0].IndexOf('\\');
+            var hiveName = separator < 0 ? string.Empty : parts[0][..separator];
+            keyPath = parts[0][(separator + 1)..];
+            hive = hiveName == HiveName(RegistryHive.CurrentUser) ? RegistryHive.CurrentUser : RegistryHive.LocalMachine;
 
-                // Use pnputil to remove the driver package
-                foreach (var infFile in infFiles)
-                {
-                    var infName = Path.GetFileName(infFile);
-                    var processInfo = new ProcessStartInfo
-                    {
-                        FileName = "pnputil.exe",
-                        Arguments = $"/delete-driver \"{infName}\" /uninstall /force",
-                        UseShellExecute = false,
-                        CreateNoWindow = true,
-                        RedirectStandardError = true
-                    };
-
-                    try
-                    {
-                        using var process = Process.Start(processInfo);
-                        if (process is not null)
-                        {
-                            process.WaitForExit(60000); // 60 second timeout for driver removal
-                            if (process.ExitCode == 0)
-                            {
-                                return true;
-                            }
-                        }
-                    }
-                    catch
-                    {
-                        // pnputil failed, continue to try other inf files or fallback
-                    }
-                }
-            }
-
-            // For files in System32\drivers, these are active driver files
-            // We should NOT delete them directly as it can cause system instability
-            // Only report that removal requires manual intervention
-            if (item.Path.Contains("System32\\drivers", StringComparison.OrdinalIgnoreCase))
-            {
-                // Don't delete active driver files - too dangerous
-                return false;
-            }
-
-            return false;
+            return hiveName == HiveName(hive) && keyPath.Length > 0;
         }
     }
 
-    private static class ResidualTokenBuilder
+    private static class ResidualSize
     {
-        public static string[] Build(InstalledApplication app)
-        {
-            var tokens = new HashSet<string>(StringComparer.Ordinal);
-
-            void Consider(string? value)
-            {
-                var normalized = NormalizeForComparison(value);
-                if (!string.IsNullOrEmpty(normalized))
-                {
-                    tokens.Add(normalized);
-                }
-            }
-
-            Consider(app.Name);
-            // Note: Publisher is intentionally NOT included as it's too broad
-            // (e.g., "Microsoft" would match unrelated apps)
-            Consider(app.InstallLocation is null ? null : Path.GetFileName(app.InstallLocation));
-
-            // Only use tokens with 4+ characters to reduce false positives
-            return tokens.Where(token => token.Length >= 4).ToArray();
-        }
-
-        public static string NormalizeForComparison(string? value)
-        {
-            if (string.IsNullOrWhiteSpace(value))
-            {
-                return string.Empty;
-            }
-
-            var builder = new StringBuilder(value.Length);
-            foreach (var ch in value)
-            {
-                if (char.IsLetterOrDigit(ch))
-                {
-                    builder.Append(char.ToLowerInvariant(ch));
-                }
-            }
-
-            return builder.ToString();
-        }
-
-        public static string? NormalizePath(string? path)
-        {
-            if (string.IsNullOrWhiteSpace(path))
-            {
-                return null;
-            }
-
-            try
-            {
-                var expanded = Environment.ExpandEnvironmentVariables(path);
-                var full = Path.GetFullPath(expanded);
-                return full.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-            }
-            catch
-            {
-                return path.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-            }
-        }
-
-        public static long? TryGetDirectorySize(string path)
-        {
-            if (!Directory.Exists(path))
-            {
-                return null;
-            }
-
-            try
-            {
-                long total = 0;
-                var stack = new Stack<string>();
-                stack.Push(path);
-
-                while (stack.Count > 0)
-                {
-                    var current = stack.Pop();
-                    foreach (var file in Directory.EnumerateFiles(current))
-                    {
-                        try
-                        {
-                            var info = new FileInfo(file);
-                            total += info.Length;
-                        }
-                        catch
-                        {
-                        }
-                    }
-
-                    foreach (var directory in Directory.EnumerateDirectories(current))
-                    {
-                        stack.Push(directory);
-                    }
-                }
-
-                return total;
-            }
-            catch
-            {
-                return null;
-            }
-        }
-
-        public static long? TryGetFileSize(string path)
+        public static long? OfDirectory(string path)
         {
             try
             {
-                var info = new FileInfo(path);
-                return info.Exists ? info.Length : null;
+                return FileSystemHelper.EnumerateFiles(path).Sum(file => file.Length);
             }
-            catch
+            catch (IOException)
             {
                 return null;
             }
+        }
+
+        public static long? OfFile(string path)
+        {
+            var info = new FileInfo(path);
+            return info.Exists ? info.Length : null;
         }
     }
 

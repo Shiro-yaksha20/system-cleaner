@@ -171,7 +171,7 @@ public sealed class StartupManagerViewModel : ObservableObject
         if (!viewModel.HasToggleMetadata)
         {
             viewModel.UpdateToggleAvailability(false);
-            issueSink.Add($"{viewModel.Name}: Windows did not expose the metadata required to toggle this entry.");
+            issueSink.Add($"{viewModel.Name}: This entry cannot be switched on or off. It may run only once.");
             return;
         }
 

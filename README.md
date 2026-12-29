@@ -19,6 +19,7 @@ SystemCleaner is a Windows desktop utility built with .NET 9 and WPF. It combine
 ### Uninstaller and residual scan
 - Review installed software with vendor and install-date metadata
 - Remove applications and immediately scan for leftover files, folders, and registry keys
+- Leftovers are matched by the app's exact name or install folder, and only removed once Windows no longer lists the app
 - Inspect browser extensions to understand what auto-installs alongside software
 
 ### Productivity
@@ -28,7 +29,7 @@ SystemCleaner is a Windows desktop utility built with .NET 9 and WPF. It combine
 
 ### VirusTotal workspace
 - Submit file hashes or uploads plus URLs to VirusTotal
-- Persist scan history with engine verdicts and quota information so users can see how much of the hourly allowance remains
+- Keep the session's scans with engine verdicts, and see how much of the daily quota remains
 
 ---
 
@@ -66,14 +67,14 @@ dotnet publish SystemCleaner.App/SystemCleaner.App.csproj -c Release -r win-x64 
 
 1. Start SystemCleaner with elevated permissions so hardware sensors and uninstall operations can run without prompts.
 2. Press **Scan** to populate each module (cleanup, residuals, browser extensions, etc.).
-3. Review detections in the grid and toggle the items you want to remove.
+3. Review detections in the grid and tick what you want to remove. Large and duplicate files start unticked.
 4. Press **Clean** to execute the selected operations. Status updates stream into the activity log.
 
 ### Quick Clean
 Quick Clean is meant for routine maintenance. It focuses on low-risk modules, sets a restore point, and performs the scan and clean in one action.
 
 ### VirusTotal
-Provide a VirusTotal API key under **Settings → VirusTotal Integration**. Once configured, drag files or paste URLs into the VirusTotal tab to submit them, then monitor the verdicts and quota chip.
+Provide a VirusTotal API key under **Settings → VirusTotal Integration**. Once configured, choose files or paste URLs in the VirusTotal tab to submit them, then monitor the verdicts and quota chip.
 
 ---
 
@@ -92,7 +93,7 @@ Supporting documentation lives under `docs/`, and publish artifacts default to `
 
 ## Configuration and logs
 
-- Settings: `%LOCALAPPDATA%\SystemCleaner\settings.json`
+- Settings: `%APPDATA%\SystemCleaner\settings.json`
 - Diagnostic logs: `%LOCALAPPDATA%\SystemCleaner\logs\`
 
 ---

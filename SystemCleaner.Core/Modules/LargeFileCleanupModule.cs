@@ -79,51 +79,12 @@ public sealed class LargeFileCleanupModule : ICleanupModule
 
     private static IEnumerable<FileInfo> FindLargeFiles(string root, long minimumSizeBytes, int maxResults, CancellationToken cancellationToken)
     {
-        var results = new List<FileInfo>();
-        var stack = new Stack<DirectoryInfo>();
-        stack.Push(new DirectoryInfo(root));
-
-        while (stack.Count > 0)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            var directory = stack.Pop();
-            FileInfo[] files;
-            try
+        return FileSystemHelper.EnumerateFiles(root)
+            .Where(file =>
             {
-                files = directory.GetFiles();
-            }
-            catch
-            {
-                continue;
-            }
-
-            foreach (var file in files)
-            {
-                if (file.Length < minimumSizeBytes)
-                {
-                    continue;
-                }
-
-                results.Add(file);
-            }
-
-            DirectoryInfo[] subDirectories;
-            try
-            {
-                subDirectories = directory.GetDirectories();
-            }
-            catch
-            {
-                continue;
-            }
-
-            foreach (var subDirectory in subDirectories)
-            {
-                stack.Push(subDirectory);
-            }
-        }
-
-        return results
+                cancellationToken.ThrowIfCancellationRequested();
+                return file.Length >= minimumSizeBytes;
+            })
             .OrderByDescending(file => file.Length)
             .ThenBy(file => file.FullName, StringComparer.OrdinalIgnoreCase)
             .Take(maxResults)

@@ -19,7 +19,7 @@ namespace SystemCleaner.App.ViewModels;
 
 public sealed class UninstallerViewModel : ObservableObject
 {
-    private const int OperationTimeoutMilliseconds = 600_000;
+    private const int OperationTimeoutMilliseconds = 3_600_000;
 
     private readonly IUninstallerService _service;
     private readonly IUserConfirmationService _confirmationService;
@@ -410,7 +410,9 @@ public sealed class UninstallerViewModel : ObservableObject
             }
             else
             {
-                UpdateStatus("Unable to remove extension.", NotificationSeverity.Warning);
+                UpdateStatus(extension.Browser is "Chrome" or "Edge"
+                    ? $"Remove this one inside {extension.Browser}: open {extension.Browser.ToLowerInvariant()}://extensions there."
+                    : "Unable to remove extension.", NotificationSeverity.Warning);
             }
         }, CancellationToken.None);
     }
@@ -434,7 +436,7 @@ public sealed class UninstallerViewModel : ObservableObject
         {
             if (Directory.Exists(path))
             {
-                ProcessStart("explorer.exe", path);
+                ProcessStart("explorer.exe", $"\"{path}\"");
                 UpdateStatus($"Opened {path}.");
                 return;
             }
@@ -470,7 +472,9 @@ public sealed class UninstallerViewModel : ObservableObject
                 dispatcher.BeginInvoke(new Action(() => Clipboard.SetText(keyPath)));
             }
 
-            ProcessStart("reg.exe", $"query \"{keyPath}\"");
+            // The Registry Editor opens at the last key it showed.
+            Microsoft.Win32.Registry.SetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Applets\Regedit", "LastKey", keyPath);
+            ProcessStart("regedit.exe", string.Empty);
             UpdateStatus("Registry path copied to clipboard.");
         }
         catch (Exception ex)
@@ -494,7 +498,7 @@ public sealed class UninstallerViewModel : ObservableObject
         }
 
         var action = force ? "force uninstall" : "uninstall";
-        var message = $"You are about to {action} {apps.Count} application{(apps.Count == 1 ? string.Empty : "s")}: {preview}.\nDo you want to continue?";
+        var message = $"You are about to {action} {apps.Count} application{(apps.Count == 1 ? string.Empty : "s")}: {preview}.\n{(force ? "Their leftover folders, registry keys, services and tasks will be deleted for good.\n" : string.Empty)}Do you want to continue?";
         return _confirmationService.ConfirmAsync("Confirm Uninstall", message);
     }
 
@@ -665,9 +669,11 @@ public sealed class UninstallerViewModel : ObservableObject
 
             ResidualItems.Clear();
 
+            var installedNames = Applications.Select(app => app.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
             foreach (var residual in residuals)
             {
-                var viewModel = new ResidualItemViewModel(residual);
+                // While the app is still installed these are its working files, so they start unticked.
+                var viewModel = new ResidualItemViewModel(residual, isSelected: !installedNames.Contains(residual.ApplicationName));
                 viewModel.PropertyChanged += OnResidualItemPropertyChanged;
                 ResidualItems.Add(viewModel);
             }
@@ -828,7 +834,7 @@ public sealed class UninstallerViewModel : ObservableObject
     {
         InvokeOnUi(() =>
         {
-            if (SetProperty(ref _isBusy, value))
+            if (SetProperty(ref _isBusy, value, nameof(IsBusy)))
             {
                 RaiseCommandStates();
             }
@@ -842,7 +848,7 @@ public sealed class UninstallerViewModel : ObservableObject
 
     private void UpdateStatus(string message, NotificationSeverity? severity = null, string? detail = null)
     {
-        InvokeOnUi(() => SetProperty(ref _statusMessage, message));
+        InvokeOnUi(() => SetProperty(ref _statusMessage, message, nameof(StatusMessage)));
         if (severity.HasValue)
         {
             PublishNotification(severity.Value, message, detail);
@@ -853,7 +859,7 @@ public sealed class UninstallerViewModel : ObservableObject
     {
         InvokeOnUi(() =>
         {
-            if (SetProperty(ref _searchText, value))
+            if (SetProperty(ref _searchText, value, nameof(SearchText)))
             {
                 _applicationsView.Refresh();
             }
@@ -864,7 +870,7 @@ public sealed class UninstallerViewModel : ObservableObject
     {
         InvokeOnUi(() =>
         {
-            if (SetProperty(ref _selectedApplication, value))
+            if (SetProperty(ref _selectedApplication, value, nameof(SelectedApplication)))
             {
                 RaiseCommandStates();
             }
@@ -875,7 +881,7 @@ public sealed class UninstallerViewModel : ObservableObject
     {
         InvokeOnUi(() =>
         {
-            if (SetProperty(ref _selectedExtension, value))
+            if (SetProperty(ref _selectedExtension, value, nameof(SelectedExtension)))
             {
                 RaiseCommandStates();
             }
@@ -884,12 +890,12 @@ public sealed class UninstallerViewModel : ObservableObject
 
     private void SetInstallMonitorMessage(string message)
     {
-        InvokeOnUi(() => SetProperty(ref _installMonitorStatus, message));
+        InvokeOnUi(() => SetProperty(ref _installMonitorStatus, message, nameof(InstallMonitorStatus)));
     }
 
     private void UpdateResidualStatus(string message)
     {
-        InvokeOnUi(() => SetProperty(ref _residualStatus, message));
+        InvokeOnUi(() => SetProperty(ref _residualStatus, message, nameof(ResidualStatus)));
     }
 
     private void SetResidualScanState(bool hasScanned)
@@ -911,7 +917,8 @@ public sealed class UninstallerViewModel : ObservableObject
             _isApplyingSelectAll = true;
             try
             {
-                foreach (var app in Applications)
+                // Only the rows on screen: apps hidden by a search must not end up in an uninstall.
+                foreach (var app in _applicationsView.Cast<InstalledApplicationViewModel>())
                 {
                     app.IsSelected = isChecked;
                 }
@@ -935,8 +942,11 @@ public sealed class UninstallerViewModel : ObservableObject
             return;
         }
 
-        var next = Applications.Count > 0 && Applications.All(app => app.IsSelected);
-        InvokeOnUi(() => SetProperty(ref _isSelectAllChecked, next, nameof(IsSelectAllChecked)));
+        InvokeOnUi(() =>
+        {
+            var next = !_applicationsView.IsEmpty && _applicationsView.Cast<InstalledApplicationViewModel>().All(app => app.IsSelected);
+            SetProperty(ref _isSelectAllChecked, next, nameof(IsSelectAllChecked));
+        });
     }
 
     private void OnResidualItemsCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
@@ -957,7 +967,7 @@ public sealed class UninstallerViewModel : ObservableObject
     {
         InvokeOnUi(() =>
         {
-            if (SetProperty(ref _showWindowsAppsOnly, value))
+            if (SetProperty(ref _showWindowsAppsOnly, value, nameof(ShowWindowsAppsOnly)))
             {
                 _applicationsView.Refresh();
                 RaisePropertyChanged(nameof(WindowsAppsToggleLabel));

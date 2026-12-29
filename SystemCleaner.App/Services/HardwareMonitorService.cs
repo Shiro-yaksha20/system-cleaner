@@ -67,15 +67,36 @@ public sealed class HardwareMonitorService : IHardwareMonitorService
             return;
         }
 
-        HardwareSnapshot snapshot;
-        lock (_sync)
+        // A slow read may outlast the timer: skip this tick instead of queueing up.
+        if (!Monitor.TryEnter(_sync))
         {
+            return;
+        }
+
+        HardwareSnapshot snapshot;
+        try
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
             foreach (var hardware in _computer.Hardware)
             {
                 UpdateRecursive(hardware);
             }
 
             snapshot = HardwareSnapshot.Create(_computer.Hardware);
+        }
+        catch (Exception ex)
+        {
+            // An error that leaves a timer callback closes the whole app.
+            DiagnosticLogger.Log(ex, nameof(HardwareMonitorService));
+            return;
+        }
+        finally
+        {
+            Monitor.Exit(_sync);
         }
 
         _syncContext.Post(_ => SnapshotAvailable?.Invoke(this, new HardwareSnapshotEventArgs(snapshot)), null);
@@ -107,8 +128,11 @@ public sealed class HardwareMonitorService : IHardwareMonitorService
 
         Stop();
         _timer.Dispose();
-        _computer.Close();
-        _disposed = true;
+        lock (_sync)
+        {
+            _disposed = true;
+            _computer.Close();
+        }
     }
 }
 
@@ -182,14 +206,20 @@ public sealed record HardwareSnapshot(
                     break;
                 case HardwareType.GpuAmd:
                 case HardwareType.GpuNvidia:
-                case HardwareType.GpuIntel:
                     gpu = BuildComponentSnapshot(hardware, includePower: true);
+                    break;
+                case HardwareType.GpuIntel:
+                    // On a laptop with two, show the dedicated one.
+                    gpu ??= BuildComponentSnapshot(hardware, includePower: true);
                     break;
                 case HardwareType.Memory:
                     memory = BuildMemorySnapshot(hardware);
                     break;
                 case HardwareType.Storage:
-                    storage.Add(BuildStorageSnapshot(hardware));
+                    var drive = BuildStorageSnapshot(hardware);
+                    // Two drives of one model share a name, and the list needs unique ones.
+                    var sameModel = storage.Count(other => other.Name == drive.Name || other.Name.StartsWith($"{drive.Name} (", StringComparison.Ordinal));
+                    storage.Add(sameModel == 0 ? drive : drive with { Name = $"{drive.Name} ({sameModel + 1})" });
                     break;
             }
         }
@@ -225,7 +255,7 @@ public sealed record HardwareSnapshot(
                          ?? FindValue(sensors, SensorType.Power), allowZero: false)
             : null;
 
-        return new ComponentSnapshot(name, usage, temp, coreClock, memClock, voltage, power);
+        return new ComponentSnapshot(name, usage, temp, coreClock, memClock, voltage * 1000, power);
 
         static double? CleanValue(double? value, bool allowZero = true)
         {

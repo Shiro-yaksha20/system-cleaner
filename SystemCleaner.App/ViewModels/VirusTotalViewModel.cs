@@ -776,7 +776,8 @@ public sealed class VirusTotalViewModel : ObservableObject, IDisposable
         }
 
         var extracted = message[(index + marker.Length)..].Trim();
-        if (string.IsNullOrWhiteSpace(extracted))
+        // An id never holds spaces. Without this, "not authorized for this operation" reads as a pending scan.
+        if (string.IsNullOrWhiteSpace(extracted) || extracted.Contains(' '))
         {
             return false;
         }

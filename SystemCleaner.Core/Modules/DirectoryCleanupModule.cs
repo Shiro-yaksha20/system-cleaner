@@ -27,6 +27,7 @@ public sealed class DirectoryCleanupModule : ICleanupModule
         return Task.Run(() =>
         {
             var items = new List<CleanupItem>();
+            var seenPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
             foreach (var rule in _rules)
             {
@@ -37,13 +38,13 @@ public sealed class DirectoryCleanupModule : ICleanupModule
                     continue;
                 }
 
-                if (!Directory.Exists(path))
+                // Two rules can resolve to one folder, such as INetCache.
+                if (!Directory.Exists(path) || !seenPaths.Add(Path.TrimEndingDirectorySeparator(path)))
                 {
                     continue;
                 }
 
-                var issues = new List<string>();
-                var size = FileSystemHelper.CalculateDirectorySize(path, cancellationToken, issues);
+                var size = FileSystemHelper.CalculateDirectorySize(path, cancellationToken);
 
                 if (size <= 0)
                 {

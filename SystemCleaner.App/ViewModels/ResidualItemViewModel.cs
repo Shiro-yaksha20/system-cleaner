@@ -6,10 +6,11 @@ namespace SystemCleaner.App.ViewModels;
 
 public sealed class ResidualItemViewModel : ObservableObject
 {
-    private bool _isSelected = true;
+    private bool _isSelected;
 
-    public ResidualItemViewModel(ResidualItem item)
+    public ResidualItemViewModel(ResidualItem item, bool isSelected)
     {
+        _isSelected = isSelected;
         Item = item ?? throw new ArgumentNullException(nameof(item));
     }
 

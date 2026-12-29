@@ -6,10 +6,11 @@ namespace SystemCleaner.App.ViewModels;
 
 public sealed class CleanupItemViewModel : ObservableObject
 {
-    private bool _isSelected = true;
+    private bool _isSelected;
 
-    public CleanupItemViewModel(CleanupItem item)
+    public CleanupItemViewModel(CleanupItem item, bool isSelected)
     {
+        _isSelected = isSelected;
         Item = item ?? throw new ArgumentNullException(nameof(item));
     }
 

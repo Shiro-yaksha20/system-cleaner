@@ -80,8 +80,9 @@ public sealed class DuplicateCleanupModule : ICleanupModule
     private static IEnumerable<FileInfo> FindDuplicates(string root, long minimumSizeBytes, CancellationToken cancellationToken)
     {
         var filesBySize = new Dictionary<long, List<FileInfo>>();
-        foreach (var file in EnumerateFiles(root, cancellationToken))
+        foreach (var file in FileSystemHelper.EnumerateFiles(root))
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (file.Length < minimumSizeBytes)
             {
                 continue;
@@ -127,7 +128,8 @@ public sealed class DuplicateCleanupModule : ICleanupModule
 
             foreach (var hashGroup in hashes.Values.Where(list => list.Count > 1))
             {
-                foreach (var duplicate in hashGroup.Skip(1))
+                // Keep the oldest copy: it is most likely the original.
+                foreach (var duplicate in hashGroup.OrderBy(file => file.CreationTimeUtc).Skip(1))
                 {
                     duplicates.Add(duplicate);
                 }
@@ -135,47 +137,6 @@ public sealed class DuplicateCleanupModule : ICleanupModule
         }
 
         return duplicates;
-    }
-
-    private static IEnumerable<FileInfo> EnumerateFiles(string root, CancellationToken cancellationToken)
-    {
-        var stack = new Stack<DirectoryInfo>();
-        stack.Push(new DirectoryInfo(root));
-
-        while (stack.Count > 0)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            var directory = stack.Pop();
-            FileInfo[] files;
-            try
-            {
-                files = directory.GetFiles();
-            }
-            catch
-            {
-                continue;
-            }
-
-            foreach (var file in files)
-            {
-                yield return file;
-            }
-
-            DirectoryInfo[] subDirectories;
-            try
-            {
-                subDirectories = directory.GetDirectories();
-            }
-            catch
-            {
-                continue;
-            }
-
-            foreach (var subDirectory in subDirectories)
-            {
-                stack.Push(subDirectory);
-            }
-        }
     }
 
     private static string? SafeResolve(Func<string?> resolver)
