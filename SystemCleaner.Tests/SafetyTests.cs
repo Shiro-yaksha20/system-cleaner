@@ -42,7 +42,10 @@ public sealed class SafetyTests : IDisposable
             return;
         }
 
-        Assert.Empty((await Duplicates().ScanAsync()).Items);
+        var items = (await Duplicates().ScanAsync()).Items;
+        Directory.Delete(Path.Combine(_root, "link")); // Windows cannot delete a folder tree with a junction in one go
+
+        Assert.Empty(items);
     }
 
     [Fact]
