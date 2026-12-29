@@ -400,7 +400,7 @@ public sealed class CleanupWorkspaceViewModel : ObservableObject, IDisposable
 
     private void UpdateModuleSummaries(IReadOnlyList<CleanupScanResult> results)
     {
-        _lastScanTimestamp = DateTime.UtcNow;
+        _lastScanTimestamp = DateTime.Now;
         _lastScanTotalItems = results.Sum(static result => result.Items.Count);
         _lastScanTotalBytes = results.Sum(static result => result.TotalSizeBytes);
         PendingCleanupItemCount = _lastScanTotalItems;
@@ -455,7 +455,12 @@ public sealed class CleanupWorkspaceViewModel : ObservableObject, IDisposable
     {
         foreach (var failure in result.Failures)
         {
-            var issues = string.Join("; ", failure.Issues);
+            var issues = string.Join("; ", failure.Issues.Take(3));
+            if (failure.Issues.Count > 3)
+            {
+                issues += $"; and {failure.Issues.Count - 3} more";
+            }
+
             AddLog($"Cleanup issue for {failure.Item.DisplayName}: {issues}", "Warning");
         }
     }

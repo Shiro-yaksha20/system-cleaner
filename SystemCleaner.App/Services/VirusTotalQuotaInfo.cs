@@ -49,7 +49,8 @@ public sealed class VirusTotalQuotaInfo
 
         foreach (var quotaProperty in quotasElement.EnumerateObject())
         {
-            if (quotaProperty.Value.ValueKind != JsonValueKind.Object)
+            // The payload also lists quotas for paid products this app does not use.
+            if (quotaProperty.Value.ValueKind != JsonValueKind.Object || !quotaProperty.Name.StartsWith("api_requests_", StringComparison.Ordinal))
             {
                 continue;
             }
@@ -207,6 +208,12 @@ public sealed class VirusTotalQuotaInfo
             windowCandidate = segments[^2];
         }
 
-        return windowCandidate;
+        return windowCandidate.ToLowerInvariant() switch
+        {
+            "hourly" => "hour",
+            "daily" => "day",
+            "monthly" => "month",
+            _ => windowCandidate
+        };
     }
 }

@@ -66,19 +66,9 @@ public sealed class VirusTotalService : IVirusTotalService
         EnsureNotDisposed();
         EnsureApiKey();
 
-        VirusTotalQuotaInfo? quota = null;
 
-        quota = await TryFetchQuotaAsync("groups/self", token).ConfigureAwait(false);
-
-        if (quota is null && !string.IsNullOrWhiteSpace(_apiKey))
-        {
-            quota = await TryFetchQuotaAsync($"groups/{_apiKey}", token).ConfigureAwait(false);
-        }
-
-        if (quota is null)
-        {
-            return;
-        }
+        var quota = await TryFetchQuotaAsync($"users/{_apiKey}", token).ConfigureAwait(false)
+            ?? throw new InvalidOperationException("VirusTotal returned no quota.");
 
         _latestQuota = quota;
         QuotaUpdated?.Invoke(this, quota);

@@ -239,7 +239,7 @@
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
-                    <TextBlock Text="Detected Residual Items"
+                    <TextBlock Text="Leftovers"
                                FontWeight="Bold"
                                Foreground="{DynamicResource PrimaryTextBrush}" />
                     <StackPanel Grid.Column="1"
@@ -275,7 +275,7 @@
                                   ScrollViewer.CanContentScroll="True"
                                   ScrollViewer.VerticalScrollBarVisibility="Auto">
                             <DataGrid.Columns>
-                                <DataGridCheckBoxColumn Binding="{Binding IsSelected, Mode=TwoWay}" Width="40" />
+                                <DataGridCheckBoxColumn Binding="{Binding IsSelected, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Width="40" />
                                 <DataGridTextColumn Binding="{Binding ApplicationName}" Header="Application" Width="200" />
                                 <DataGridTextColumn Binding="{Binding KindDisplay}" Header="Type" Width="140" />
                                 <DataGridTextColumn Binding="{Binding SizeDisplay}" Header="Size" Width="120" />

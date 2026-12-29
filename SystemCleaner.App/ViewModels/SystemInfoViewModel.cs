@@ -443,7 +443,7 @@ public sealed class SystemInfoViewModel : ObservableObject
 
         try
         {
-            var parsed = ManagementDateTimeConverter.ToDateTime(raw).ToLocalTime();
+            var parsed = ManagementDateTimeConverter.ToDateTime(raw);
             return parsed.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
         }
         catch
@@ -461,7 +461,7 @@ public sealed class SystemInfoViewModel : ObservableObject
 
         try
         {
-            var parsed = ManagementDateTimeConverter.ToDateTime(raw).ToLocalTime();
+            var parsed = ManagementDateTimeConverter.ToDateTime(raw);
             return parsed.ToString("MMM dd, yyyy", CultureInfo.CurrentCulture);
         }
         catch

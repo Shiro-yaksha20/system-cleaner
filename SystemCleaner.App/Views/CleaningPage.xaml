@@ -332,7 +332,7 @@
                             </Style>
                         </DataGrid.Resources>
                         <DataGrid.Columns>
-                            <DataGridCheckBoxColumn Binding="{Binding IsSelected, Mode=TwoWay}"
+                            <DataGridCheckBoxColumn Binding="{Binding IsSelected, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                                     Width="36"
                                                     Header="#" />
                             <DataGridTextColumn Binding="{Binding DisplayName}"
@@ -395,11 +395,12 @@
                         BorderThickness="1"
                         CornerRadius="12"
                         Padding="0">
-                    <Expander IsExpanded="True"
+                    <Expander IsExpanded="False"
                               Background="Transparent">
                         <Expander.Header>
                             <DockPanel>
                                 <TextBlock Text="Activity Log"
+                                           Margin="0,0,8,0"
                                            FontWeight="SemiBold"
                                            Foreground="{DynamicResource PrimaryTextBrush}" />
                                 <TextBlock Text="{Binding LogEntries.Count, StringFormat={}{0} entries}"
@@ -410,7 +411,7 @@
                         </Expander.Header>
                         <Border Padding="16">
                             <ScrollViewer VerticalScrollBarVisibility="Auto"
-                                          MaxHeight="220">
+                                          MaxHeight="140">
                                 <ItemsControl ItemsSource="{Binding LogEntries}">
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate>

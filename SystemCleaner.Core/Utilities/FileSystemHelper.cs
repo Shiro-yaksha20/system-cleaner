@@ -10,79 +10,59 @@ namespace SystemCleaner.Core.Utilities;
 internal static class FileSystemHelper
 {
     private static readonly string[] RestrictedRoots = BuildRestrictedRoots();
-    public static long CalculateDirectorySize(string path, CancellationToken cancellationToken, List<string> issues)
+    private static readonly string[] CleanableSystemFolders = BuildCleanableSystemFolders();
+    private static readonly string[] SharedFolders = BuildSharedFolders();
+
+    /// <summary>
+    /// Lists files below a folder. Links are not followed, so one file is never listed twice under two paths,
+    /// and cloud-only files are left out, because reading them would download them.
+    /// </summary>
+    public static IEnumerable<FileInfo> EnumerateFiles(string root)
     {
-        if (string.IsNullOrWhiteSpace(path))
+        const FileAttributes recallOnDataAccess = (FileAttributes)0x400000;
+
+        return new DirectoryInfo(root).EnumerateFiles("*", new EnumerationOptions
         {
-            return 0;
+            RecurseSubdirectories = true,
+            IgnoreInaccessible = true,
+            AttributesToSkip = FileAttributes.ReparsePoint | FileAttributes.Offline | recallOnDataAccess
+        });
+    }
+
+    /// <summary>
+    /// True for a drive root, anything inside Windows, and folders that hold more than one app's files.
+    /// These must never be deleted as a whole.
+    /// </summary>
+    public static bool IsSharedFolder(string path)
+    {
+        var full = NormalizePath(path);
+        if (string.IsNullOrEmpty(full) || string.Equals(Path.GetPathRoot(full), full, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
         }
 
+        var windows = NormalizePath(Environment.GetFolderPath(Environment.SpecialFolder.Windows));
+        return (windows is not null && IsSameOrInside(full, windows))
+            || SharedFolders.Any(shared => IsSameOrInside(shared, full));
+    }
+
+    public static bool IsSameOrInside(string path, string folder) =>
+        path.Equals(folder, StringComparison.OrdinalIgnoreCase)
+        || path.StartsWith(folder + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+
+    public static long CalculateDirectorySize(string path, CancellationToken cancellationToken)
+    {
         var normalizedPath = NormalizePath(path);
-        if (IsRestrictedPath(normalizedPath))
-        {
-            issues.Add($"Skipping restricted path '{normalizedPath}'.");
-            return 0;
-        }
-
-        if (normalizedPath is null)
-        {
-            return 0;
-        }
-
-        var directory = new DirectoryInfo(normalizedPath);
-        if (!directory.Exists)
+        if (normalizedPath is null || IsRestrictedPath(normalizedPath) || !Directory.Exists(normalizedPath))
         {
             return 0;
         }
 
         long totalSize = 0;
-        var stack = new Stack<DirectoryInfo>();
-        stack.Push(directory);
-
-        while (stack.Count > 0)
+        foreach (var file in EnumerateFiles(normalizedPath))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var current = stack.Pop();
-            FileInfo[] files;
-
-            try
-            {
-                files = current.GetFiles();
-            }
-            catch (Exception ex)
-            {
-                issues.Add($"Unable to enumerate files in '{current.FullName}': {ex.Message}");
-                continue;
-            }
-
-            foreach (var file in files)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                try
-                {
-                    totalSize += file.Length;
-                }
-                catch (Exception ex)
-                {
-                    issues.Add($"Unable to read '{file.FullName}': {ex.Message}");
-                }
-            }
-
-            DirectoryInfo[] subDirectories;
-            try
-            {
-                subDirectories = current.GetDirectories();
-            }
-            catch (Exception ex)
-            {
-                issues.Add($"Unable to enumerate directories in '{current.FullName}': {ex.Message}");
-                continue;
-            }
-
-            foreach (var subDirectory in subDirectories)
-            {
-                stack.Push(subDirectory);
-            }
+            totalSize += file.Length;
         }
 
         return totalSize;
@@ -248,7 +228,11 @@ internal static class FileSystemHelper
                 directory.Attributes = FileAttributes.Normal;
             }
 
-            directory.Delete(recursive: true);
+            // A file that could not be deleted is already reported, so its folder just stays.
+            if (!directory.EnumerateFileSystemInfos().Any())
+            {
+                directory.Delete();
+            }
         }
         catch (Exception ex)
         {
@@ -263,11 +247,11 @@ internal static class FileSystemHelper
             return false;
         }
 
-        return RestrictedRoots.Any(root => path.Equals(root, StringComparison.OrdinalIgnoreCase)
-            || path.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase));
+        return RestrictedRoots.Any(root => IsSameOrInside(path, root))
+            && !CleanableSystemFolders.Any(folder => IsSameOrInside(path, folder));
     }
 
-    private static string? NormalizePath(string? rawPath)
+    public static string? NormalizePath(string? rawPath)
     {
         if (string.IsNullOrWhiteSpace(rawPath))
         {
@@ -316,6 +300,42 @@ internal static class FileSystemHelper
         Add(Environment.GetFolderPath(Environment.SpecialFolder.CommonProgramFilesX86));
 
         return roots.Where(root => !string.IsNullOrWhiteSpace(root)).ToArray();
+    }
+
+    private static string[] BuildCleanableSystemFolders()
+    {
+        var windows = NormalizePath(Environment.GetFolderPath(Environment.SpecialFolder.Windows));
+        return windows is null
+            ? Array.Empty<string>()
+            : new[] { Path.Combine(windows, "Temp"), Path.Combine(windows, "Minidump") };
+    }
+
+    private static string[] BuildSharedFolders()
+    {
+        var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+
+        return new[]
+            {
+                Environment.SpecialFolder.ProgramFiles,
+                Environment.SpecialFolder.ProgramFilesX86,
+                Environment.SpecialFolder.CommonProgramFiles,
+                Environment.SpecialFolder.CommonProgramFilesX86,
+                Environment.SpecialFolder.CommonApplicationData,
+                Environment.SpecialFolder.ApplicationData,
+                Environment.SpecialFolder.DesktopDirectory,
+                Environment.SpecialFolder.MyDocuments,
+                Environment.SpecialFolder.MyPictures,
+                Environment.SpecialFolder.MyMusic,
+                Environment.SpecialFolder.MyVideos
+            }
+            .Select(Environment.GetFolderPath)
+            .Append(profile)
+            .Append(Path.Combine(profile, "Downloads"))
+            .Append(Path.Combine(localAppData, "Programs"))
+            .Select(NormalizePath)
+            .OfType<string>()
+            .ToArray();
     }
 
     private static bool IsReparsePoint(DirectoryInfo directory)

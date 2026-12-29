@@ -73,7 +73,8 @@ public sealed class CleanupModuleViewModel : ObservableObject
 
     private CleanupItemViewModel CreateItemViewModel(CleanupItem item)
     {
-        var viewModel = new CleanupItemViewModel(item);
+        // Personal files (large, duplicate) are only deleted when the user ticks them.
+        var viewModel = new CleanupItemViewModel(item, isSelected: IsQuickCleanSafe);
         viewModel.PropertyChanged += OnItemPropertyChanged;
         return viewModel;
     }

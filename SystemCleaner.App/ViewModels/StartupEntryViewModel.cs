@@ -97,7 +97,7 @@ public sealed class StartupEntryViewModel : ObservableObject
     {
         var previous = _isNotificationActive;
         _isNotificationActive = false;
-        SetProperty(ref _isEnabled, value);
+        SetProperty(ref _isEnabled, value, nameof(IsEnabled));
         _isNotificationActive = previous;
     }
 

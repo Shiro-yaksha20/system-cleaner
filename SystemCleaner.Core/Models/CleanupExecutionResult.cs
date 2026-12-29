@@ -15,6 +15,5 @@ public sealed class CleanupExecutionResult
 
     public IReadOnlyList<CleanupItemResult> ItemResults { get; }
 
-    public long BytesFreed => ItemResults.Where(static result => result.Succeeded)
-        .Sum(static result => result.BytesFreed);
+    public long BytesFreed => ItemResults.Sum(static result => result.BytesFreed);
 }
