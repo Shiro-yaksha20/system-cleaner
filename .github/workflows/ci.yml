@@ -39,7 +39,11 @@ jobs:
       - name: Open the app and visit every tab
         run: |
           ./tools/screenshots.ps1 -Exe SystemCleaner.App/bin/Release/net10.0-windows/SystemCleaner.App.exe
-          ./tools/screenshots.ps1 -Exe SystemCleaner.App/bin/Release/net10.0-windows/SystemCleaner.App.exe -Dark
+
+      - name: Open the packaged app, in dark
+        run: |
+          dotnet publish SystemCleaner.App/SystemCleaner.App.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o publish/win-x64
+          ./tools/screenshots.ps1 -Exe publish/win-x64/SystemCleaner.App.exe -Dark
 
       - name: Upload screenshots
         if: always()
