@@ -29,7 +29,8 @@
                                         HorizontalAlignment="Left"
                                         Background="{DynamicResource AccentFillColorDefaultBrush}"
                                         Visibility="Hidden" />
-                                <ContentPresenter ContentSource="Header"
+                                <ContentPresenter x:Name="Title"
+                                                  ContentSource="Header"
                                                   Margin="14,0"
                                                   VerticalAlignment="Center" />
                             </Grid>
@@ -41,7 +42,7 @@
                             <Trigger Property="IsSelected" Value="True">
                                 <Setter TargetName="Back" Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
                                 <Setter TargetName="Mark" Property="Visibility" Value="Visible" />
-                                <Setter Property="FontWeight" Value="SemiBold" />
+                                <Setter TargetName="Title" Property="TextElement.FontWeight" Value="SemiBold" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>

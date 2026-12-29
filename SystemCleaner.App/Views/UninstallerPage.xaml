@@ -37,7 +37,7 @@
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
-                        <RowDefinition Height="3*" />
+                        <RowDefinition />
                         <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
                     <DockPanel Margin="0,12,0,8">
@@ -84,8 +84,8 @@
                                     </DataGridTemplateColumn>
                                     <DataGridTextColumn Header="Name" Width="3*" Binding="{Binding Name, Mode=OneWay}" ElementStyle="{StaticResource Cell}" />
                                     <DataGridTextColumn Header="Publisher" Width="2*" Binding="{Binding Publisher, Mode=OneWay}" ElementStyle="{StaticResource QuietCell}" />
-                                    <DataGridTextColumn Header="Version" Width="120" Binding="{Binding Version, Mode=OneWay}" ElementStyle="{StaticResource QuietCell}" />
-                                    <DataGridTextColumn Header="Installed" Width="120" SortMemberPath="Application.InstallDate" Binding="{Binding InstallDateDisplay, Mode=OneWay}" ElementStyle="{StaticResource QuietCell}" />
+                                    <DataGridTextColumn Header="Version" Width="104" Binding="{Binding Version, Mode=OneWay}" ElementStyle="{StaticResource QuietCell}" />
+                                    <DataGridTextColumn Header="Installed" Width="112" SortMemberPath="Application.InstallDate" Binding="{Binding InstallDateDisplay, Mode=OneWay}" ElementStyle="{StaticResource QuietCell}" />
                                     <DataGridTextColumn Header="Size" Width="100" SortMemberPath="Application.EstimatedSizeBytes" Binding="{Binding SizeDisplay, Mode=OneWay}" ElementStyle="{StaticResource NumberCell}" HeaderStyle="{StaticResource TableHeaderRight}" />
                                 </DataGrid.Columns>
                             </DataGrid>
@@ -112,10 +112,11 @@
                         <DockPanel>
                             <DockPanel DockPanel.Dock="Top" Margin="16,0,16,12">
                                 <Button DockPanel.Dock="Right" Content="Remove ticked" Command="{Binding CleanupResidualsCommand}" />
-                                <TextBlock VerticalAlignment="Center" TextWrapping="Wrap"><Run Text="Leftovers" FontWeight="SemiBold" />  <Run Text="{Binding ResidualStatus, Mode=OneWay}" /></TextBlock>
+                                <TextBlock Text="Leftovers" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,12,0" />
+                                <TextBlock Text="{Binding ResidualStatus}" Style="{StaticResource Quiet}" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" />
                             </DockPanel>
                             <DataGrid ItemsSource="{Binding ResidualItems}"
-                                      MaxHeight="190"
+                                      MaxHeight="154"
                                       AutomationProperties.Name="Leftovers"
                                       Style="{StaticResource Table}"
                                       Visibility="{Binding HasResiduals, Converter={StaticResource BoolToVisibilityConverter}}">

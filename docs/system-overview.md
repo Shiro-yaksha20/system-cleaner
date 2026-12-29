@@ -4,9 +4,9 @@
 
 | Project | Target | Purpose |
 | --- | --- | --- |
-| `SystemCleaner.Core` | `net9.0` | Domain library that knows how to discover clutter, execute cleanup, inspect startup items, and drive uninstall logic. |
-| `SystemCleaner.App` | `net9.0-windows` (WPF) | Desktop client that presents the UI, wires services together, persists settings, and hosts background monitors. |
-| `SystemCleaner.Tests` | `net9.0` | xUnit-based regression coverage. Currently exercises the directory cleanup module end to end. |
+| `SystemCleaner.Core` | `net10.0` | Domain library that knows how to discover clutter, execute cleanup, inspect startup items, and drive uninstall logic. |
+| `SystemCleaner.App` | `net10.0-windows` (WPF) | Desktop client that presents the UI, wires services together, persists settings, and hosts background monitors. |
+| `SystemCleaner.Tests` | `net10.0` | xUnit-based regression coverage. Currently exercises the directory cleanup module end to end. |
 
 Supporting artifacts:
 
@@ -17,7 +17,7 @@ Supporting artifacts:
 ## Runtime and Build Requirements
 
 - Windows 10/11 because the app depends on WPF, registry APIs, Volume Shadow Copy restore points, and LibreHardwareMonitor sensors.
-- .NET SDK 9.0 (matching `global.json`).
+- .NET SDK 10.0 (matching `global.json`).
 - Packages used at runtime: `LibreHardwareMonitorLib` for hardware telemetry, `System.Management` for WMI queries, `System.ServiceProcess.ServiceController` for residual service cleanup, standard WPF libraries.
 - Test-only packages: `xunit`, `xunit.runner.visualstudio`, `Microsoft.NET.Test.Sdk`, and `coverlet.collector`.
 

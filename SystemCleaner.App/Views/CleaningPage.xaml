@@ -34,7 +34,7 @@
         <Border Grid.Row="1" Style="{StaticResource Panel}" Margin="0,16,0,0" Padding="0">
             <Grid>
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="230" />
+                    <ColumnDefinition Width="208" />
                     <ColumnDefinition />
                 </Grid.ColumnDefinitions>
 
@@ -82,9 +82,6 @@
                             <Button Content="Select all" Command="{Binding SelectAllCommand}" />
                             <Button Content="Select none" Margin="8,0,0,0" Command="{Binding DeselectAllCommand}" />
                             <Button Content="Show in folder" Margin="8,0,0,0" Command="{Binding OpenItemLocationCommand}" />
-                            <TextBlock Margin="16,0,0,0" VerticalAlignment="Center" Style="{StaticResource Quiet}">
-                                <Run Text="{Binding SelectedModule.SelectedSizeDisplay, Mode=OneWay}" /><Run Text=" of " /><Run Text="{Binding SelectedModule.TotalSizeDisplay, Mode=OneWay}" /><Run Text=" ticked" />
-                            </TextBlock>
                         </WrapPanel>
                     </StackPanel>
                     <Grid>
@@ -113,8 +110,8 @@
                                         </DataTemplate>
                                     </DataGridTemplateColumn.CellTemplate>
                                 </DataGridTemplateColumn>
-                                <DataGridTextColumn Header="Name" Width="2*" MinWidth="140" Binding="{Binding DisplayName}" ElementStyle="{StaticResource Cell}" />
-                                <DataGridTextColumn Header="Folder" Width="3*" Binding="{Binding Path}" ElementStyle="{StaticResource QuietCell}" />
+                                <DataGridTextColumn Header="Name" Width="*" MinWidth="120" Binding="{Binding DisplayName}" ElementStyle="{StaticResource Cell}" />
+                                <DataGridTextColumn Header="Folder" Width="2*" Binding="{Binding Path}" ElementStyle="{StaticResource QuietCell}" />
                                 <DataGridTextColumn Header="Size" Width="100" SortMemberPath="Item.SizeBytes" Binding="{Binding SizeDisplay}" ElementStyle="{StaticResource NumberCell}" HeaderStyle="{StaticResource TableHeaderRight}" />
                             </DataGrid.Columns>
                         </DataGrid>

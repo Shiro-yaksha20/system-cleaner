@@ -275,7 +275,7 @@ public sealed class SystemInfoViewModel : ObservableObject
             {
                 return new ProcessorDetailsViewModel
                 {
-                    Name = cpu["Name"]?.ToString() ?? "Unknown",
+                    Name = cpu["Name"]?.ToString()?.Trim() ?? "Unknown",
                     Manufacturer = cpu["Manufacturer"]?.ToString() ?? "Unknown",
                     Cores = cpu["NumberOfCores"] is uint cores
                         ? cores.ToString(CultureInfo.InvariantCulture)

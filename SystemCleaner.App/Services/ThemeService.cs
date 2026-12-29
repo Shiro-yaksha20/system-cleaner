@@ -68,6 +68,12 @@ public sealed class ThemeService : IThemeService
             }
         }
 
+        if (!dark)
+        {
+            // The theme's own grey is too faint on white to read in small sizes.
+            accent["TextFillColorSecondaryBrush"] = Frozen(Color.FromRgb(0x5D, 0x56, 0x69));
+        }
+
         // A selected row is tinted, not filled, so what it says stays easy to read.
         accent["DataGridRowSelectedBackgroundThemeBrush"] = Frozen(selection);
         accent["DataGridRowSelectedForegroundThemeBrush"] = theme["TextFillColorPrimaryBrush"];

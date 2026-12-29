@@ -53,24 +53,18 @@
                 <Setter Property="Template">
                     <Setter.Value>
                         <ControlTemplate TargetType="HeaderedContentControl">
-                            <Border BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}"
-                                    BorderThickness="0,1,0,0"
-                                    Padding="0,8">
-                                <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="Auto" />
-                                        <ColumnDefinition />
-                                    </Grid.ColumnDefinitions>
-                                    <TextBlock Text="{Binding Header, RelativeSource={RelativeSource TemplatedParent}}"
-                                               Style="{StaticResource Quiet}"
-                                               Margin="0,0,16,0" />
-                                    <TextBlock Grid.Column="1"
-                                               Text="{Binding Content, RelativeSource={RelativeSource TemplatedParent}}"
-                                               TextAlignment="Right"
-                                               TextWrapping="Wrap"
-                                               Typography.NumeralAlignment="Tabular" />
-                                </Grid>
-                            </Border>
+                            <Grid Margin="0,4">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="118" />
+                                    <ColumnDefinition />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="{Binding Header, RelativeSource={RelativeSource TemplatedParent}}"
+                                           Style="{StaticResource Quiet}" />
+                                <TextBlock Grid.Column="1"
+                                           Text="{Binding Content, RelativeSource={RelativeSource TemplatedParent}}"
+                                           TextWrapping="Wrap"
+                                           Typography.NumeralAlignment="Tabular" />
+                            </Grid>
                         </ControlTemplate>
                     </Setter.Value>
                 </Setter>
@@ -113,13 +107,13 @@
             </Style>
 
             <!-- Tables -->
-            <Style x:Key="TableHeader" TargetType="DataGridColumnHeader" BasedOn="{StaticResource DefaultDataGridColumnHeaderStyle}">
+            <Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource DefaultDataGridColumnHeaderStyle}">
                 <Setter Property="Padding" Value="8,0" />
                 <Setter Property="FontWeight" Value="Normal" />
                 <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
                 <Setter Property="SeparatorVisibility" Value="Collapsed" />
             </Style>
-            <Style x:Key="TableHeaderRight" TargetType="DataGridColumnHeader" BasedOn="{StaticResource TableHeader}">
+            <Style x:Key="TableHeaderRight" TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
                 <Setter Property="HorizontalContentAlignment" Value="Right" />
             </Style>
             <Style x:Key="Table" TargetType="DataGrid" BasedOn="{StaticResource DefaultDataGridStyle}">
@@ -133,7 +127,6 @@
                 <Setter Property="BorderThickness" Value="0" />
                 <Setter Property="RowHeight" Value="36" />
                 <Setter Property="HorizontalScrollBarVisibility" Value="Disabled" />
-                <Setter Property="ColumnHeaderStyle" Value="{StaticResource TableHeader}" />
             </Style>
             <Style x:Key="Cell" TargetType="TextBlock">
                 <Setter Property="Margin" Value="8,0" />

@@ -239,7 +239,7 @@ public sealed class UninstallerViewModel : ObservableObject
                 UpdateStatus("No applications detected. Check log for registry access issues.", NotificationSeverity.Warning);
             }
 
-            UpdateStatus($"Loaded {snapshot.Applications.Count} applications.");
+            UpdateStatus($"{snapshot.Applications.Count} apps installed.");
         }, cancellationToken);
     }
 
@@ -617,7 +617,7 @@ public sealed class UninstallerViewModel : ObservableObject
             RaisePropertyChanged(nameof(HasSelection));
             RaisePropertyChanged(nameof(HasApplications));
             RaiseCommandStates();
-            SelectedApplication = Applications.FirstOrDefault();
+            SelectedApplication = null;
             RefreshSelectAllState();
             RaisePropertyChanged(nameof(SelectedSizeBytes));
             RaisePropertyChanged(nameof(SelectedSizeDisplay));
