@@ -49,7 +49,7 @@ public sealed class UninstallerViewModel : ObservableObject
     private InstalledApplicationViewModel? _selectedApplication;
     private BrowserExtensionViewModel? _selectedExtension;
     private string _installMonitorStatus = "Install monitor idle.";
-    private string _residualStatus = "Powerful scan not run.";
+    private string _residualStatus = "";
     private bool _showWindowsAppsOnly;
     private bool _hasScannedResiduals;
     private bool _isSelectAllChecked;
@@ -221,7 +221,7 @@ public sealed class UninstallerViewModel : ObservableObject
             UpdateHealth(snapshot.HealthInsights);
             _lastResidualTargets = Array.Empty<InstalledApplication>();
             UpdateResiduals(Array.Empty<ResidualItem>());
-            UpdateResidualStatus("Powerful scan not run.");
+            UpdateResidualStatus("");
             SetResidualScanState(false);
 
             if (snapshot.Issues.Count > 0)
@@ -288,7 +288,7 @@ public sealed class UninstallerViewModel : ObservableObject
             var residuals = await CollectResidualsAsync(selected, token);
             UpdateResiduals(residuals);
             SetResidualScanState(true);
-            UpdateResidualStatus(residuals.Count == 0 ? "No residuals detected." : $"Powerful scan found {residuals.Count} residual item(s).");
+            UpdateResidualStatus(residuals.Count == 0 ? "None found." : $"{residuals.Count} found.");
         }, CancellationToken.None);
     }
 
@@ -303,13 +303,13 @@ public sealed class UninstallerViewModel : ObservableObject
 
         await RunOperationAsync(async token =>
         {
-            UpdateResidualStatus("Running powerful scan...");
+            UpdateResidualStatus("Looking…");
             var residuals = await CollectResidualsAsync(selectedApps, token).ConfigureAwait(false);
             UpdateResiduals(residuals);
             SetResidualScanState(true);
             UpdateResidualStatus(residuals.Count == 0
-                ? "No residuals detected."
-                : $"Powerful scan found {residuals.Count} residual item(s).");
+                ? "None found."
+                : $"{residuals.Count} found.");
         }, CancellationToken.None);
     }
 
@@ -475,7 +475,7 @@ public sealed class UninstallerViewModel : ObservableObject
             // The Registry Editor opens at the last key it showed.
             Microsoft.Win32.Registry.SetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Applets\Regedit", "LastKey", keyPath);
             ProcessStart("regedit.exe", string.Empty);
-            UpdateStatus("Registry path copied to clipboard.");
+            UpdateStatus("Opened Registry Editor.");
         }
         catch (Exception ex)
         {
@@ -741,6 +741,7 @@ public sealed class UninstallerViewModel : ObservableObject
         {
             RaiseCommandStates();
             RaisePropertyChanged(nameof(MonitorToggleLabel));
+            RaisePropertyChanged(nameof(IsMonitoring));
         });
         return _monitoringCts;
     }
@@ -758,6 +759,7 @@ public sealed class UninstallerViewModel : ObservableObject
         {
             RaiseCommandStates();
             RaisePropertyChanged(nameof(MonitorToggleLabel));
+            RaisePropertyChanged(nameof(IsMonitoring));
         });
     }
 

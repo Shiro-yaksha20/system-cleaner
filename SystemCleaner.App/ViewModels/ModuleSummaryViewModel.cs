@@ -71,7 +71,7 @@ public sealed class ModuleSummaryViewModel : ObservableObject
     }
 
     public string LastScanSummary => LastItemCount == 0
-        ? "Not scanned yet"
+        ? LastScannedAt is null ? "Not scanned yet" : "Nothing found"
         : $"{LastItemCount} item{(LastItemCount == 1 ? string.Empty : "s")} • {SizeFormatter.FormatSize(LastTotalBytes)}";
 
     public string LastScannedDisplay => LastScannedAt is null

@@ -22,7 +22,7 @@ jobs:
       - name: Setup .NET SDK
         uses: actions/setup-dotnet@v5
         with:
-          dotnet-version: '9.0.x'
+          dotnet-version: '10.0.x'
 
       - name: Restore
         run: dotnet restore SystemCleaner.sln
@@ -37,7 +37,9 @@ jobs:
         run: dotnet test SystemCleaner.sln --configuration Release --no-build --verbosity normal --collect "XPlat Code Coverage"
 
       - name: Open the app and visit every tab
-        run: ./tools/screenshots.ps1 -Exe SystemCleaner.App/bin/Release/net9.0-windows/SystemCleaner.App.exe
+        run: |
+          ./tools/screenshots.ps1 -Exe SystemCleaner.App/bin/Release/net10.0-windows/SystemCleaner.App.exe
+          ./tools/screenshots.ps1 -Exe SystemCleaner.App/bin/Release/net10.0-windows/SystemCleaner.App.exe -Dark
 
       - name: Upload screenshots
         if: always()
