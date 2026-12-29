@@ -3,6 +3,9 @@ param([string]$Exe, [string]$Out = 'screenshots')
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing, System.Windows.Forms
 
+# The build machine starts at 1024x768, narrower than the window
+if (Get-Command Set-DisplayResolution -ErrorAction SilentlyContinue) { Set-DisplayResolution 1920 1080 -Force }
+
 New-Item -ItemType Directory -Force $Out | Out-Null
 $logs = Join-Path $env:LOCALAPPDATA 'SystemCleaner\logs'
 $app = Start-Process $Exe -PassThru

@@ -24,6 +24,7 @@ All notable changes to this project will be documented in this file. The format 
 - A saved theme and VirusTotal key could fail to load at startup.
 - Two drives of the same model, or one failing sensor, could crash the monitor.
 - VirusTotal quota never loaded.
+- The current tab was not highlighted, the activity log squashed the file list, and some labels overlapped.
 - Removing a Chrome or Edge extension reported success without removing it.
 
 ### Removed

@@ -239,7 +239,7 @@
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
-                    <TextBlock Text="Detected Residual Items"
+                    <TextBlock Text="Leftovers"
                                FontWeight="Bold"
                                Foreground="{DynamicResource PrimaryTextBrush}" />
                     <StackPanel Grid.Column="1"

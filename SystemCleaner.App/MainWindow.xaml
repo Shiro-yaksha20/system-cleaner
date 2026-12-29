@@ -128,11 +128,6 @@
                                                FontSize="14"
                                                Opacity="0.95"
                                                Foreground="{DynamicResource ForegroundBrush}" />
-                                    <TextBlock Text="Day"
-                                               Margin="6,0,0,0"
-                                               FontSize="12"
-                                               Opacity="0.8"
-                                               Foreground="{DynamicResource SecondaryForegroundBrush}" />
                                 </StackPanel>
                                 <StackPanel Orientation="Horizontal"
                                             HorizontalAlignment="Center"
@@ -144,11 +139,6 @@
                                                FontSize="14"
                                                Opacity="0.35"
                                                Foreground="{DynamicResource ForegroundBrush}" />
-                                    <TextBlock Text="Night"
-                                               Margin="6,0,0,0"
-                                               FontSize="12"
-                                               Opacity="0.45"
-                                               Foreground="{DynamicResource SecondaryForegroundBrush}" />
                                 </StackPanel>
                             </Grid>
                             <Border x:Name="Thumb"
@@ -294,7 +284,7 @@
                             <MultiDataTrigger>
                                 <MultiDataTrigger.Conditions>
                                     <Condition Binding="{Binding SelectedTab}" Value="{x:Static local:MainTab.Overview}" />
-                                    <Condition Binding="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}" Value="{x:Static local:MainTab.Overview}" />
+                                    <Condition Binding="{Binding Tag, RelativeSource={RelativeSource Self}}" Value="{x:Static local:MainTab.Overview}" />
                                 </MultiDataTrigger.Conditions>
                                 <Setter Property="Foreground" Value="{DynamicResource ForegroundBrush}" />
                                 <Setter TargetName="Indicator" Property="Background" Value="{DynamicResource AccentBrush}" />
@@ -305,7 +295,7 @@
                             <MultiDataTrigger>
                                 <MultiDataTrigger.Conditions>
                                     <Condition Binding="{Binding SelectedTab}" Value="{x:Static local:MainTab.SystemInfo}" />
-                                    <Condition Binding="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}" Value="{x:Static local:MainTab.SystemInfo}" />
+                                    <Condition Binding="{Binding Tag, RelativeSource={RelativeSource Self}}" Value="{x:Static local:MainTab.SystemInfo}" />
                                 </MultiDataTrigger.Conditions>
                                 <Setter Property="Foreground" Value="{DynamicResource ForegroundBrush}" />
                                 <Setter TargetName="Indicator" Property="Background" Value="{DynamicResource AccentBrush}" />
@@ -316,7 +306,7 @@
                             <MultiDataTrigger>
                                 <MultiDataTrigger.Conditions>
                                     <Condition Binding="{Binding SelectedTab}" Value="{x:Static local:MainTab.Cleaning}" />
-                                    <Condition Binding="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}" Value="{x:Static local:MainTab.Cleaning}" />
+                                    <Condition Binding="{Binding Tag, RelativeSource={RelativeSource Self}}" Value="{x:Static local:MainTab.Cleaning}" />
                                 </MultiDataTrigger.Conditions>
                                 <Setter Property="Foreground" Value="{DynamicResource ForegroundBrush}" />
                                 <Setter TargetName="Indicator" Property="Background" Value="{DynamicResource AccentBrush}" />
@@ -327,7 +317,7 @@
                             <MultiDataTrigger>
                                 <MultiDataTrigger.Conditions>
                                     <Condition Binding="{Binding SelectedTab}" Value="{x:Static local:MainTab.Startup}" />
-                                    <Condition Binding="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}" Value="{x:Static local:MainTab.Startup}" />
+                                    <Condition Binding="{Binding Tag, RelativeSource={RelativeSource Self}}" Value="{x:Static local:MainTab.Startup}" />
                                 </MultiDataTrigger.Conditions>
                                 <Setter Property="Foreground" Value="{DynamicResource ForegroundBrush}" />
                                 <Setter TargetName="Indicator" Property="Background" Value="{DynamicResource AccentBrush}" />
@@ -338,7 +328,7 @@
                             <MultiDataTrigger>
                                 <MultiDataTrigger.Conditions>
                                     <Condition Binding="{Binding SelectedTab}" Value="{x:Static local:MainTab.Uninstaller}" />
-                                    <Condition Binding="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}" Value="{x:Static local:MainTab.Uninstaller}" />
+                                    <Condition Binding="{Binding Tag, RelativeSource={RelativeSource Self}}" Value="{x:Static local:MainTab.Uninstaller}" />
                                 </MultiDataTrigger.Conditions>
                                 <Setter Property="Foreground" Value="{DynamicResource ForegroundBrush}" />
                                 <Setter TargetName="Indicator" Property="Background" Value="{DynamicResource AccentBrush}" />
@@ -349,7 +339,7 @@
                             <MultiDataTrigger>
                                 <MultiDataTrigger.Conditions>
                                     <Condition Binding="{Binding SelectedTab}" Value="{x:Static local:MainTab.VirusTotal}" />
-                                    <Condition Binding="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}" Value="{x:Static local:MainTab.VirusTotal}" />
+                                    <Condition Binding="{Binding Tag, RelativeSource={RelativeSource Self}}" Value="{x:Static local:MainTab.VirusTotal}" />
                                 </MultiDataTrigger.Conditions>
                                 <Setter Property="Foreground" Value="{DynamicResource ForegroundBrush}" />
                                 <Setter TargetName="Indicator" Property="Background" Value="{DynamicResource AccentBrush}" />
@@ -360,7 +350,7 @@
                             <MultiDataTrigger>
                                 <MultiDataTrigger.Conditions>
                                     <Condition Binding="{Binding SelectedTab}" Value="{x:Static local:MainTab.Settings}" />
-                                    <Condition Binding="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}" Value="{x:Static local:MainTab.Settings}" />
+                                    <Condition Binding="{Binding Tag, RelativeSource={RelativeSource Self}}" Value="{x:Static local:MainTab.Settings}" />
                                 </MultiDataTrigger.Conditions>
                                 <Setter Property="Foreground" Value="{DynamicResource ForegroundBrush}" />
                                 <Setter TargetName="Indicator" Property="Background" Value="{DynamicResource AccentBrush}" />
