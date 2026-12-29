@@ -1,6 +1,6 @@
 ﻿# SystemCleaner
 
-SystemCleaner is a Windows desktop utility built with .NET 9 and WPF. It combines disk cleanup, system monitoring, and a modern uninstaller so users can review everything in one place before removing it.
+SystemCleaner is a Windows desktop utility built with .NET 10 and WPF. It combines disk cleanup, system monitoring, and a modern uninstaller so users can review everything in one place before removing it.
 
 ![The uninstaller, with the installed apps and what they left behind](docs/images/uninstaller.png)
 
@@ -17,8 +17,8 @@ SystemCleaner is a Windows desktop utility built with .NET 9 and WPF. It combine
 - Locate large or duplicate files that can be archived or deleted
 
 ### Monitoring
-- Track CPU, GPU, memory, and disk usage in real time
-- Visualize per-core load and VRAM consumption for quick debugging
+- See processor, graphics and memory use as it changes, and the space left on each drive
+- Read temperatures, clock speeds and drive health where the hardware shares them
 
 ### Uninstaller and residual scan
 - Review installed software with vendor and install-date metadata
@@ -41,7 +41,7 @@ SystemCleaner is a Windows desktop utility built with .NET 9 and WPF. It combine
 
 Install prerequisites:
 - Windows 10 version 1903 or later (Windows 11 recommended)
-- .NET 9.0 SDK (includes the runtime)
+- .NET 10 SDK (includes the runtime)
 
 Clone and run:
 
@@ -72,13 +72,13 @@ dotnet publish SystemCleaner.App/SystemCleaner.App.csproj -c Release -r win-x64 
 1. Start SystemCleaner with elevated permissions so hardware sensors and uninstall operations can run without prompts.
 2. Press **Scan** to populate each module (cleanup, residuals, browser extensions, etc.).
 3. Review detections in the grid and tick what you want to remove. Large and duplicate files start unticked.
-4. Press **Clean** to execute the selected operations. Status updates stream into the activity log.
+4. Press **Clean** to remove what is ticked. The button says how much space that frees, and the activity log lists each step.
 
 ### Quick Clean
 Quick Clean is meant for routine maintenance. It focuses on low-risk modules, sets a restore point, and performs the scan and clean in one action.
 
 ### VirusTotal
-Provide a VirusTotal API key under **Settings → VirusTotal Integration**. Once configured, choose files or paste URLs in the VirusTotal tab to submit them, then monitor the verdicts and quota chip.
+Provide a VirusTotal API key under **Settings**. Then pick a file or paste a web address in the VirusTotal tab to check it.
 
 ---
 
@@ -104,6 +104,8 @@ Supporting documentation lives under `docs/`, and publish artifacts default to `
 
 ## Known limitations
 
+**Processor temperature** – Reading it needs the free [PawnIO](https://pawnio.eu/) driver and SystemCleaner running as administrator. Older versions carried the WinRing0 driver instead, which Microsoft Defender blocks because it can be abused.
+
 **AMD Ryzen Mobile CPU telemetry** – Some ASUS ROG laptops expose temperature and clock sensors only through proprietary Armoury Crate interfaces. LibreHardwareMonitor cannot read those buses, so SystemCleaner reports "N/A" for the affected metrics even though CPU load remains available.
 
 ---
@@ -112,11 +114,10 @@ Supporting documentation lives under `docs/`, and publish artifacts default to `
 
 - [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) for sensor access
 - [VirusTotal](https://www.virustotal.com/) for file and URL scanning
-- [Icons8](https://icons8.com/) for UI iconography used inside the application
 
 
 ---
 
 ## Licence
 
-SystemCleaner is under the [MIT licence](LICENSE). The Icons8 icons and the libraries it uses keep their own licences.
+SystemCleaner is under the [MIT licence](LICENSE). The libraries it uses keep their own licences.

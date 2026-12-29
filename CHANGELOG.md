@@ -3,7 +3,20 @@
 All notable changes to this project will be documented in this file. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## Unreleased
-- Initial changelog scaffolding.
+
+## 3.0.0 - 2026-12-29
+
+### Changed: a new look
+- The app uses the Windows 11 theme, with a normal title bar, a menu down the side and an icon of its own.
+- Light and dark themes share one lavender accent. High contrast is left as you set it.
+- The Clean button says how much it will free, and shows up once there is something to clean.
+- The app list fills the Uninstaller page. Browser extensions and advice have their own tabs, and leftovers appear after you look for them.
+- Pages stay usable while a scan runs.
+
+### Security
+- The sensor library no longer carries WinRing0, a driver Microsoft Defender blocks. Processor temperature now needs the free PawnIO driver.
+- Icons are part of the app. Before, it fetched them from another website each time it opened.
+- Moved from .NET 9, which no longer gets security fixes, to .NET 10.
 
 ### Fixed: deleting the wrong things
 - Leftovers found in the current user's registry were deleted from the machine-wide registry instead.
@@ -16,6 +29,8 @@ All notable changes to this project will be documented in this file. The format 
 - An unticked leftover could still be removed if its row was still being edited.
 
 ### Fixed: things that did not work
+- Size and date columns sorted by their letters, so 9 MB came above 10 GB.
+- A clean folder showed "Not scanned yet" after a scan.
 - Uninstaller status, progress and leftover messages never updated on screen.
 - New startup apps could not be disabled.
 - Windows Temp, minidumps and the Firefox cache were never cleaned. Brave is now included.

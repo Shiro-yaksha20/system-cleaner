@@ -275,7 +275,7 @@ public sealed class SystemInfoViewModel : ObservableObject
             {
                 return new ProcessorDetailsViewModel
                 {
-                    Name = cpu["Name"]?.ToString() ?? "Unknown",
+                    Name = cpu["Name"]?.ToString()?.Trim() ?? "Unknown",
                     Manufacturer = cpu["Manufacturer"]?.ToString() ?? "Unknown",
                     Cores = cpu["NumberOfCores"] is uint cores
                         ? cores.ToString(CultureInfo.InvariantCulture)
@@ -614,6 +614,8 @@ public sealed class SystemInfoViewModel : ObservableObject
             private set => SetProperty(ref _free, value);
         }
 
+        public string FreeOfTotal => $"{Free} free of {Total}";
+
         public double UsagePercent
         {
             get => _usagePercent;
@@ -628,6 +630,7 @@ public sealed class SystemInfoViewModel : ObservableObject
             Label = string.IsNullOrWhiteSpace(drive.VolumeLabel) ? drive.Name.TrimEnd('\\') : drive.VolumeLabel;
             Total = SizeFormatter.FormatSize(total);
             Free = SizeFormatter.FormatSize(free);
+            RaisePropertyChanged(nameof(FreeOfTotal));
             UsagePercent = total > 0 ? (used / (double)total) * 100 : 0;
         }
     }

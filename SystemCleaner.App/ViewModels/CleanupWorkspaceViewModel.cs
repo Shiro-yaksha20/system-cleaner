@@ -116,6 +116,10 @@ public sealed class CleanupWorkspaceViewModel : ObservableObject, IDisposable
 
     public string TotalSelectedDisplay => SizeFormatter.FormatSize(TotalSelectedBytes);
 
+    public bool HasScanned => _lastScanTimestamp is not null;
+
+    public string CleanLabel => TotalSelectedBytes > 0 ? $"Clean {TotalSelectedDisplay}" : "Clean";
+
     public string LastQuickCleanSummary
     {
         get => _lastQuickCleanSummary;
@@ -420,6 +424,7 @@ public sealed class CleanupWorkspaceViewModel : ObservableObject, IDisposable
         }
 
         RaisePropertyChanged(nameof(LastScanSummary));
+        RaisePropertyChanged(nameof(HasScanned));
     }
 
     private void CancelCurrentOperation(bool requestCancellation = true)
@@ -444,6 +449,7 @@ public sealed class CleanupWorkspaceViewModel : ObservableObject, IDisposable
     {
         RaisePropertyChanged(nameof(TotalSelectedBytes));
         RaisePropertyChanged(nameof(TotalSelectedDisplay));
+        RaisePropertyChanged(nameof(CleanLabel));
         _cleanCommand.RaiseCanExecuteChanged();
         _selectAllCommand.RaiseCanExecuteChanged();
         _deselectAllCommand.RaiseCanExecuteChanged();

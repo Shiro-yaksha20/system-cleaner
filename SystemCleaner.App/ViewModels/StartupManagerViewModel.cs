@@ -112,7 +112,7 @@ public sealed class StartupManagerViewModel : ObservableObject
             }
             HasEntries = Entries.Count > 0;
 
-            SelectedEntry = Entries.FirstOrDefault();
+            SelectedEntry = null;
             if (result.Entries.Count == 0)
             {
                 StatusMessage = "No startup items detected.";
@@ -120,7 +120,7 @@ public sealed class StartupManagerViewModel : ObservableObject
             else
             {
                 var warningSuffix = result.Issues.Count > 0 ? " (with warnings)" : string.Empty;
-                StatusMessage = $"Loaded {result.Entries.Count} entries{warningSuffix}.";
+                StatusMessage = $"{result.Entries.Count} app{(result.Entries.Count == 1 ? string.Empty : "s")} can start with Windows{warningSuffix}.";
             }
 
             ReplaceIssues(aggregatedIssues);
