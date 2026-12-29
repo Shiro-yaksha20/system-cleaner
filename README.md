@@ -114,3 +114,9 @@ Supporting documentation lives under `docs/`, and publish artifacts default to `
 - [VirusTotal](https://www.virustotal.com/) for file and URL scanning
 - [Icons8](https://icons8.com/) for UI iconography used inside the application
 
+
+---
+
+## Licence
+
+SystemCleaner is under the [MIT licence](LICENSE). The Icons8 icons and the libraries it uses keep their own licences.
