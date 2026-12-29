@@ -49,6 +49,7 @@ try {
         if ($window) { break }
     }
     if (-not $window) { throw 'No window appeared.' }
+    [System.Windows.Forms.Cursor]::Position = New-Object System.Drawing.Point 0, 0 # no tooltips in the pictures
     Start-Sleep -Seconds 5
     if ($Dark) { $window.GetCurrentPattern([System.Windows.Automation.TransformPattern]::Pattern).Resize(900, 580) }
 
