@@ -39,4 +39,10 @@ jobs:
       - name: Create GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "${{ github.ref_name }}" SystemCleaner-win-x64.zip --verify-tag --title "${{ github.ref_name }}" --notes "See CHANGELOG.md for what changed."
+        run: |
+          # A release made on the website brings its own tag, so it is already there.
+          gh release view "${{ github.ref_name }}"
+          if ($LASTEXITCODE -ne 0) {
+            gh release create "${{ github.ref_name }}" --verify-tag --title "${{ github.ref_name }}" --notes "See CHANGELOG.md for what changed."
+          }
+          gh release upload "${{ github.ref_name }}" SystemCleaner-win-x64.zip --clobber
