@@ -231,6 +231,7 @@ public sealed class CleanupWorkspaceViewModel : ObservableObject, IDisposable
             var result = await _cleanupService.CleanAsync(itemsToClean, progress, token);
             LogCleanupResult(result);
             AddLog(Describe(result), "Success");
+            DiagnosticLogger.LogInfo($"Cleanup: {Describe(result)}", nameof(CleanupWorkspaceViewModel));
 
             await UpdateModulesFromScanAsync(token, progress: null);
             StatusMessage = Describe(result);
@@ -274,6 +275,7 @@ public sealed class CleanupWorkspaceViewModel : ObservableObject, IDisposable
             var result = await _cleanupService.CleanAsync(itemsToClean, progress, token);
             LogCleanupResult(result);
             AddLog(Describe(result), "Success");
+            DiagnosticLogger.LogInfo($"Cleanup: {Describe(result)}", nameof(CleanupWorkspaceViewModel));
             LastQuickCleanSummary = $"{DateTime.Now:MMM dd, h:mm tt} • Freed {SizeFormatter.FormatSize(result.TotalBytesFreed)}";
 
             await UpdateModulesFromScanAsync(token, progress: null);

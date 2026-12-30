@@ -78,13 +78,15 @@ try {
                 $result = $null
                 foreach ($try in 1..120) {
                     Start-Sleep -Seconds 1
-                    $texts = $window.FindAll($descendants, (By $automation::ControlTypeProperty ([System.Windows.Automation.ControlType]::Text)))
-                    $result = $texts | ForEach-Object { $_.Current.Name } | Where-Object { $_ -match '^Freed ' } | Select-Object -First 1
-                    if ($result -and (Find Button 'Scan again')) { break }
+                    if (Test-Path $logs) { $result = Get-ChildItem $logs -File | Select-String -Pattern 'Cleanup: (Freed .+)' | Select-Object -Last 1 }
+                    if ($result) { break }
                 }
-                if (-not $result -or $result -match '^Freed 0 ') { throw "Cleaning did not finish or freed nothing: '$result'." }
-                Write-Host "Pressed '$name'. $result"
+                Start-Sleep -Seconds 3
                 Save 'Cleaning cleaned'
+                $result = if ($result) { $result.Matches[0].Groups[1].Value }
+                if (-not $result -or $result -match '^Freed 0 ') { throw "Cleaning did not finish or freed nothing: '$result'." }
+                if (-not (Find Button 'Scan again')) { throw 'The page did not come back after cleaning.' }
+                Write-Host "Pressed '$name'. $result"
             }
         }
         if ($tab -eq 'Uninstaller') {
