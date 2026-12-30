@@ -360,7 +360,7 @@ public sealed class StartupDiscoveryService : IStartupDiscoveryService
 
     private static readonly string[] ValidStartupExtensions =
     {
-        ".exe", ".bat", ".cmd", ".lnk", ".vbs", ".ps1"
+        ".exe", ".bat", ".cmd", ".lnk", ".url", ".vbs", ".js", ".wsf", ".ps1", ".com", ".pif"
     };
 
     private static bool IsSystemOrHiddenFile(string filePath, string fileName)

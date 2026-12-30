@@ -5,7 +5,6 @@ using System.Collections.Specialized;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
-using System.Management;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -150,17 +149,6 @@ public sealed class CleanupWorkspaceViewModel : ObservableObject, IDisposable
 
     public ICommand CancelCommand => _cancelCommand;
 
-    private Task InvokeOnUiAsync(Action action)
-    {
-        if (_dispatcher.CheckAccess())
-        {
-            action();
-            return Task.CompletedTask;
-        }
-
-        return _dispatcher.InvokeAsync(action).Task;
-    }
-
     public async Task ExecuteScanAsync()
     {
         await RunOperationAsync(async token =>
@@ -241,12 +229,11 @@ public sealed class CleanupWorkspaceViewModel : ObservableObject, IDisposable
             var progress = new Progress<CleanupProgressUpdate>(update => StatusMessage = update.Message);
             await EnsureRestorePointAsync(token);
             var result = await _cleanupService.CleanAsync(itemsToClean, progress, token);
-            var freedDisplay = SizeFormatter.FormatSize(result.TotalBytesFreed);
-            StatusMessage = $"Cleanup completed. Freed {freedDisplay}.";
             LogCleanupResult(result);
-            AddLog($"Manual cleanup freed {freedDisplay}.", "Success");
+            AddLog(Describe(result), "Success");
 
             await UpdateModulesFromScanAsync(token, progress: null);
+            StatusMessage = Describe(result);
         }, "Cleaning...", suppressCompletionMessage: true, notificationContext: "cleanup");
     }
 
@@ -286,11 +273,11 @@ public sealed class CleanupWorkspaceViewModel : ObservableObject, IDisposable
 
             var result = await _cleanupService.CleanAsync(itemsToClean, progress, token);
             LogCleanupResult(result);
-            var freed = SizeFormatter.FormatSize(result.TotalBytesFreed);
-            AddLog($"Quick clean freed {freed}.", "Success");
-            LastQuickCleanSummary = $"{DateTime.Now:MMM dd, h:mm tt} • Freed {freed}";
+            AddLog(Describe(result), "Success");
+            LastQuickCleanSummary = $"{DateTime.Now:MMM dd, h:mm tt} • Freed {SizeFormatter.FormatSize(result.TotalBytesFreed)}";
 
             await UpdateModulesFromScanAsync(token, progress: null);
+            StatusMessage = Describe(result);
         }, "Quick Clean...", suppressCompletionMessage: true, notificationContext: "quick clean");
     }
 
@@ -365,13 +352,10 @@ public sealed class CleanupWorkspaceViewModel : ObservableObject, IDisposable
 
     private async Task UpdateModulesFromScanAsync(CancellationToken token, IProgress<CleanupProgressUpdate>? progress)
     {
-        var results = await _cleanupService.ScanAsync(progress, token).ConfigureAwait(false);
-        await InvokeOnUiAsync(() =>
-        {
-            ApplyScanResults(results);
-            UpdateModuleSummaries(results);
-            RefreshTotals();
-        });
+        var results = await _cleanupService.ScanAsync(progress, token);
+        ApplyScanResults(results);
+        UpdateModuleSummaries(results);
+        RefreshTotals();
         var totalItems = results.Sum(static result => result.Items.Count);
         var totalSize = SizeFormatter.FormatSize(results.Sum(static result => result.TotalSizeBytes));
         AddLog($"Scan complete: {totalItems} items ({totalSize}).", "Info");
@@ -457,6 +441,22 @@ public sealed class CleanupWorkspaceViewModel : ObservableObject, IDisposable
         _openItemLocationCommand.RaiseCanExecuteChanged();
     }
 
+    private static string Describe(CleanupBatchResult result)
+    {
+        var parts = new List<string>();
+        if (result.TotalBytesFreed > 0 || result.TotalBytesRecycled == 0)
+        {
+            parts.Add($"Freed {SizeFormatter.FormatSize(result.TotalBytesFreed)}.");
+        }
+
+        if (result.TotalBytesRecycled > 0)
+        {
+            parts.Add($"Moved {SizeFormatter.FormatSize(result.TotalBytesRecycled)} to the Recycle Bin. Empty it to get the space back.");
+        }
+
+        return string.Join(" ", parts);
+    }
+
     private void LogCleanupResult(CleanupBatchResult result)
     {
         foreach (var failure in result.Failures)
@@ -483,47 +483,17 @@ public sealed class CleanupWorkspaceViewModel : ObservableObject, IDisposable
             return;
         }
 
-        var success = await TryCreateRestorePointAsync(token).ConfigureAwait(false);
-        if (success)
+        var problem = await Task.Run(() => RestorePoint.TryCreate("SystemCleaner cleanup"), token);
+        if (problem is null)
         {
             _hasCreatedRestorePoint = true;
-            AddLog("System restore point created.", "Info");
+            AddLog("A restore point is in place.", "Info");
         }
         else
         {
             _nextRestorePointAttemptUtc = DateTime.UtcNow.AddMinutes(30);
-            AddLog("Could not create system restore point. We will retry later.", "Warning");
+            AddLog($"No restore point was made: {problem}", "Warning");
         }
-    }
-
-    private static async Task<bool> TryCreateRestorePointAsync(CancellationToken token)
-    {
-        return await Task.Run(() =>
-        {
-            try
-            {
-                var scope = new ManagementScope("\\\\localhost\\root\\default");
-                scope.Connect();
-
-                using var managementClass = new ManagementClass(scope, new ManagementPath("SystemRestore"), null);
-                using var inParams = managementClass.GetMethodParameters("CreateRestorePoint");
-                inParams["Description"] = "SystemCleaner Restore Point";
-                inParams["RestorePointType"] = 16; // APPLICATION_INSTALL
-                inParams["EventType"] = 100;
-
-                var outParams = managementClass.InvokeMethod("CreateRestorePoint", inParams, null);
-                if (outParams is null)
-                {
-                    return false;
-                }
-
-                return Convert.ToInt32(outParams.Properties["ReturnValue"].Value) == 0;
-            }
-            catch
-            {
-                return false;
-            }
-        }, token).ConfigureAwait(false);
     }
 
     private void OpenSelectedItemLocation()
@@ -584,10 +554,10 @@ public sealed class CleanupWorkspaceViewModel : ObservableObject, IDisposable
 
     private Task<bool> ConfirmCleanupAsync(IReadOnlyCollection<CleanupItem> items, string operationName)
     {
-        var count = items?.Count ?? 0;
-        var totalBytes = items?.Sum(static item => item.SizeBytes) ?? 0;
-        var sizeDisplay = SizeFormatter.FormatSize(totalBytes);
-        var message = $"{operationName} will remove {count} item{(count == 1 ? string.Empty : "s")} totaling {sizeDisplay}.\nDo you want to continue?";
+        var kinds = items
+            .GroupBy(static item => item.Module)
+            .Select(static group => $"• {group.Key.Name}: {SizeFormatter.FormatSize(group.Sum(static item => item.SizeBytes))}, {(group.Key.IsQuickCleanSafe ? "deleted for good" : $"{group.Count()} to the Recycle Bin")}");
+        var message = $"This will remove:\n{string.Join("\n", kinds)}\n\nDo you want to continue?";
         return _confirmationService.ConfirmAsync($"{operationName} Confirmation", message);
     }
 

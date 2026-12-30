@@ -14,7 +14,8 @@ SystemCleaner is a Windows desktop utility built with .NET 10 and WPF. It combin
 - Remove Windows, user, and application temporary data
 - Clear browser caches for Edge, Chrome, Firefox, and Brave
 - Clean diagnostic logs, crash dumps, and other telemetry artifacts
-- Locate large or duplicate files that can be archived or deleted
+- Find large files, and files stored more than once, and move the ones you tick to the Recycle Bin
+- Keep temporary files less than a day old, because an open program may still need them
 
 ### Monitoring
 - See processor, graphics and memory use as it changes, and the space left on each drive
@@ -24,15 +25,16 @@ SystemCleaner is a Windows desktop utility built with .NET 10 and WPF. It combin
 - Review installed software with vendor and install-date metadata
 - Remove applications and immediately scan for leftover files, folders, and registry keys
 - Leftovers are matched by the app's exact name or install folder, and only removed once Windows no longer lists the app
+- Leftover folders go to the Recycle Bin, and registry keys are saved to a file before they are deleted
 - Inspect browser extensions to understand what auto-installs alongside software
 
 ### Productivity
-- Quick Clean runs safe modules, creates a restore point, and removes clutter with one click
+- Quick Clean asks Windows for a restore point, then clears temporary files, browser caches and diagnostic data
 - Keyboard shortcuts (F5 refresh, Delete uninstall) streamline repetitive flows
 - Activity log maintains a record of every cleanup action
 
 ### VirusTotal workspace
-- Submit file hashes or uploads plus URLs to VirusTotal
+- Check files up to 650 MB and web addresses. A file VirusTotal already knows is not uploaded
 - Keep the session's scans with engine verdicts, and see how much of the daily quota remains
 
 ---
@@ -75,7 +77,7 @@ dotnet publish SystemCleaner.App/SystemCleaner.App.csproj -c Release -r win-x64 
 4. Press **Clean** to remove what is ticked. The button says how much space that frees, and the activity log lists each step.
 
 ### Quick Clean
-Quick Clean is meant for routine maintenance. It focuses on low-risk modules, sets a restore point, and performs the scan and clean in one action.
+Quick Clean is meant for routine maintenance. It scans and clears temporary files, browser caches and diagnostic data in one action, and never touches your own files. These are deleted for good. Windows makes at most one restore point a day, and only when system protection is on. A restore point covers Windows and its settings, not your documents.
 
 ### VirusTotal
 Provide a VirusTotal API key under **Settings**. Then pick a file or paste a web address in the VirusTotal tab to check it.
@@ -88,10 +90,10 @@ Provide a VirusTotal API key under **Settings**. Then pick a file or paste a web
 SystemCleaner/
 ├── SystemCleaner.App/         # WPF client (Views, ViewModels, services, converters)
 ├── SystemCleaner.Core/        # Cleanup modules, startup manager, uninstall services
-└── SystemCleaner.Tests/       # xUnit tests covering core logic
+└── SystemCleaner.Tests/       # xUnit tests: cleanup, leftovers, extensions, VirusTotal, settings
 ```
 
-Supporting documentation lives under `docs/`, and publish artifacts default to `publish/`.
+Releases are described in [docs/RELEASE_PROCESS.md](docs/RELEASE_PROCESS.md). `docs/archive/` holds plans and notes from version 2, which no longer match the app.
 
 ---
 
@@ -99,6 +101,7 @@ Supporting documentation lives under `docs/`, and publish artifacts default to `
 
 - Settings: `%APPDATA%\SystemCleaner\settings.json`
 - Diagnostic logs: `%LOCALAPPDATA%\SystemCleaner\logs\`
+- Registry keys removed as leftovers: `%LOCALAPPDATA%\SystemCleaner\registry-backups\`. Double-click a file to put its key back.
 
 ---
 

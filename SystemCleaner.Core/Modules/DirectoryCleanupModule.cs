@@ -44,14 +44,15 @@ public sealed class DirectoryCleanupModule : ICleanupModule
                     continue;
                 }
 
-                var size = FileSystemHelper.CalculateDirectorySize(path, cancellationToken);
+                var onlyBefore = DateTime.UtcNow - rule.MinimumAge;
+                var size = FileSystemHelper.CalculateDirectorySize(path, cancellationToken, onlyBefore);
 
                 if (size <= 0)
                 {
                     continue;
                 }
 
-                var item = new CleanupItem(ModuleInfo, rule.DisplayName, path, size, CleanupItemType.Directory, rule.RequiresElevation);
+                var item = new CleanupItem(ModuleInfo, rule.DisplayName, path, size, CleanupItemType.Directory, rule.RequiresElevation, onlyBeforeUtc: onlyBefore);
                 items.Add(item);
             }
 

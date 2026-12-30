@@ -50,7 +50,7 @@ internal static class FileSystemHelper
         path.Equals(folder, StringComparison.OrdinalIgnoreCase)
         || path.StartsWith(folder + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
 
-    public static long CalculateDirectorySize(string path, CancellationToken cancellationToken)
+    public static long CalculateDirectorySize(string path, CancellationToken cancellationToken, DateTime? onlyBeforeUtc = null)
     {
         var normalizedPath = NormalizePath(path);
         if (normalizedPath is null || IsRestrictedPath(normalizedPath) || !Directory.Exists(normalizedPath))
@@ -62,7 +62,10 @@ internal static class FileSystemHelper
         foreach (var file in EnumerateFiles(normalizedPath))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            totalSize += file.Length;
+            if (!MustStay(file, onlyBeforeUtc))
+            {
+                totalSize += file.Length;
+            }
         }
 
         return totalSize;
@@ -87,7 +90,7 @@ internal static class FileSystemHelper
 
         try
         {
-            freedBytes = CleanDirectoryContents(new DirectoryInfo(normalizedPath), deleteRootDirectory: false, cancellationToken, issues);
+            freedBytes = CleanDirectoryContents(new DirectoryInfo(normalizedPath), deleteRootDirectory: false, item.OnlyBeforeUtc, cancellationToken, issues);
         }
         catch (OperationCanceledException)
         {
@@ -101,7 +104,8 @@ internal static class FileSystemHelper
         return new CleanupItemResult(item, issues.Count == 0, freedBytes, issues);
     }
 
-    public static CleanupItemResult CleanFileItem(CleanupItem item)
+    /// <summary>For the user's own files: moves the file to the Recycle Bin.</summary>
+    public static CleanupItemResult RecycleFileItem(CleanupItem item)
     {
         var issues = new List<string>();
 
@@ -119,18 +123,28 @@ internal static class FileSystemHelper
 
         try
         {
-            var fileInfo = new FileInfo(normalizedPath);
-            var freedBytes = DeleteFileSafe(fileInfo, issues);
-            return new CleanupItemResult(item, issues.Count == 0, freedBytes, issues);
+            var length = new FileInfo(normalizedPath).Length;
+            RecycleBin.Move(normalizedPath);
+            return new CleanupItemResult(item, succeeded: true, bytesFreed: 0, issues, bytesRecycled: length);
         }
         catch (Exception ex)
         {
-            issues.Add($"Failed to delete '{item.Path}': {ex.Message}");
+            issues.Add($"Unable to move '{item.Path}' to the Recycle Bin: {ex.Message}");
             return new CleanupItemResult(item, succeeded: false, bytesFreed: 0, issues);
         }
     }
 
-    private static long CleanDirectoryContents(DirectoryInfo directory, bool deleteRootDirectory, CancellationToken cancellationToken, List<string> issues)
+    /// <summary>
+    /// With an age limit, keeps what is newer, by creation time too because unpacked files carry old write times.
+    /// Also keeps ".net", where running single-file .NET apps, this one included, unpack their libraries.
+    /// </summary>
+    private static bool MustStay(FileSystemInfo entry, DateTime? onlyBeforeUtc) =>
+        onlyBeforeUtc is { } limit
+        && (entry.CreationTimeUtc > limit
+            || entry.LastWriteTimeUtc > limit
+            || $"{entry.FullName}{Path.DirectorySeparatorChar}".Contains($"{Path.DirectorySeparatorChar}.net{Path.DirectorySeparatorChar}", StringComparison.OrdinalIgnoreCase));
+
+    private static long CleanDirectoryContents(DirectoryInfo directory, bool deleteRootDirectory, DateTime? onlyBeforeUtc, CancellationToken cancellationToken, List<string> issues)
     {
         long freedBytes = 0;
 
@@ -148,7 +162,10 @@ internal static class FileSystemHelper
         foreach (var file in files)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            freedBytes += DeleteFileSafe(file, issues);
+            if (!MustStay(file, onlyBeforeUtc))
+            {
+                freedBytes += DeleteFileSafe(file, issues);
+            }
         }
 
         DirectoryInfo[] subDirectories;
@@ -176,7 +193,10 @@ internal static class FileSystemHelper
                 issues.Add($"Skipping reparse point '{subDirectory.FullName}' to avoid deleting linked content.");
                 continue;
             }
-            freedBytes += CleanDirectoryContents(subDirectory, deleteRootDirectory: true, cancellationToken, issues);
+
+            // Ask first: emptying a folder changes its write time.
+            var folderStays = MustStay(subDirectory, onlyBeforeUtc);
+            freedBytes += CleanDirectoryContents(subDirectory, deleteRootDirectory: !folderStays, onlyBeforeUtc, cancellationToken, issues);
         }
 
         if (deleteRootDirectory)

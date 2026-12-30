@@ -127,6 +127,10 @@ public sealed class SafetyTests : IDisposable
             Assert.Null(user.OpenSubKey($@"SOFTWARE\{name}"));
             Assert.NotNull(user.OpenSubKey($@"SOFTWARE\{name}Script"));
             Assert.False(Directory.Exists(folder));
+
+            var backup = Assert.Single(Directory.GetFiles(UninstallerService.RegistryBackupFolder, $"*{name}.reg"));
+            Assert.Contains($@"[HKEY_CURRENT_USER\SOFTWARE\{name}]", File.ReadAllText(backup));
+            File.Delete(backup);
         }
         finally
         {

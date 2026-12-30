@@ -20,15 +20,21 @@ public sealed class VirusTotalService : IVirusTotalService
     private readonly Queue<DateTimeOffset> _requestWindow = new();
     private bool _isWaitingForQuota;
     private const int MaxRequestsPerWindow = 4;
+    private const long SimpleUploadLimit = 32L * 1024 * 1024;
+    private const long UploadLimit = 650L * 1024 * 1024;
+    private static readonly TimeSpan RequestTimeout = TimeSpan.FromMinutes(2);
+    private static readonly TimeSpan UploadTimeout = TimeSpan.FromMinutes(30);
     private static readonly TimeSpan RateWindow = TimeSpan.FromMinutes(1);
 
     public VirusTotalService()
+        : this(new HttpClientHandler())
     {
-        _httpClient = new HttpClient
-        {
-            BaseAddress = BaseUri,
-            Timeout = TimeSpan.FromSeconds(120)
-        };
+    }
+
+    internal VirusTotalService(HttpMessageHandler handler)
+    {
+        // The limit is set per request: a large upload needs longer than a lookup.
+        _httpClient = new HttpClient(handler) { BaseAddress = BaseUri, Timeout = Timeout.InfiniteTimeSpan };
     }
 
     public event EventHandler? ApiKeyChanged;
@@ -96,12 +102,18 @@ public sealed class VirusTotalService : IVirusTotalService
         }
 
         await using var fileStream = File.OpenRead(filePath);
+        if (fileStream.Length > UploadLimit)
+        {
+            throw new VirusTotalException("VirusTotal takes files up to 650 MB. This one is larger.", HttpStatusCode.RequestEntityTooLarge);
+        }
+
+        var uploadAddress = fileStream.Length > SimpleUploadLimit ? await GetLargeUploadAddressAsync(token).ConfigureAwait(false) : "files";
         using var multipart = new MultipartFormDataContent
         {
             { new StreamContent(fileStream), "file", Path.GetFileName(filePath) }
         };
 
-        using var response = await PostAsync("files", multipart, token).ConfigureAwait(false);
+        using var response = await PostAsync(uploadAddress, multipart, UploadTimeout, token).ConfigureAwait(false);
         UpdateQuota(response);
         await EnsureSuccessAsync(response, token).ConfigureAwait(false);
         var analysisId = await ExtractAnalysisIdAsync(response, token).ConfigureAwait(false);
@@ -139,7 +151,7 @@ public sealed class VirusTotalService : IVirusTotalService
             ["url"] = url
         });
 
-        using var response = await PostAsync("urls", content, token).ConfigureAwait(false);
+        using var response = await PostAsync("urls", content, RequestTimeout, token).ConfigureAwait(false);
         UpdateQuota(response);
         await EnsureSuccessAsync(response, token).ConfigureAwait(false);
         var analysisId = await ExtractAnalysisIdAsync(response, token).ConfigureAwait(false);
@@ -156,6 +168,12 @@ public sealed class VirusTotalService : IVirusTotalService
     {
         EnsureNotDisposed();
         EnsureApiKey();
+
+        // A file that VirusTotal already knew is listed under its hash, not under an analysis.
+        if (analysisId.Length == 64 && analysisId.All(char.IsAsciiHexDigit))
+        {
+            return await GetFileDetailsAsync(analysisId, token).ConfigureAwait(false);
+        }
 
         var analysis = await GetAnalysisAsync(analysisId, token).ConfigureAwait(false);
         return await EnrichAnalysisAsync(analysis, token).ConfigureAwait(false);
@@ -384,6 +402,16 @@ public sealed class VirusTotalService : IVirusTotalService
         return MergeFileAnalysis(analysis, fileDetails);
     }
 
+    /// <summary>Files over 32 MB go to an address that is made for one upload.</summary>
+    private async Task<string> GetLargeUploadAddressAsync(CancellationToken token)
+    {
+        using var response = await GetAsync("files/upload_url", token).ConfigureAwait(false);
+        await EnsureSuccessAsync(response, token).ConfigureAwait(false);
+        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(token).ConfigureAwait(false));
+        return document.RootElement.GetProperty("data").GetString()
+            ?? throw new VirusTotalException("VirusTotal gave no address for the upload.", HttpStatusCode.BadGateway);
+    }
+
     private static async Task<string?> ExtractAnalysisIdAsync(HttpResponseMessage response, CancellationToken token)
     {
         await using var stream = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
@@ -407,20 +435,6 @@ public sealed class VirusTotalService : IVirusTotalService
         var statusCode = response.StatusCode;
         string? message = null;
         string? rawContent = null;
-
-        if (statusCode == HttpStatusCode.TooManyRequests)
-        {
-            var retryDelay = GetRetryAfterDelay(response) ?? TimeSpan.FromSeconds(15);
-            UpdateRateLimitState(true);
-            try
-            {
-                await Task.Delay(retryDelay, token).ConfigureAwait(false);
-            }
-            finally
-            {
-                UpdateRateLimitState(false);
-            }
-        }
 
         try
         {
@@ -534,6 +548,7 @@ public sealed class VirusTotalService : IVirusTotalService
         string submissionType = "Analysis";
         string? displayName = null;
         string? sha256 = null;
+        string? urlId = null;
         if (document.RootElement.TryGetProperty("meta", out var metaElement))
         {
             if (metaElement.TryGetProperty("file_info", out var fileInfo) && fileInfo.ValueKind == JsonValueKind.Object)
@@ -552,6 +567,7 @@ public sealed class VirusTotalService : IVirusTotalService
             else if (metaElement.TryGetProperty("url_info", out var urlInfo) && urlInfo.ValueKind == JsonValueKind.Object)
             {
                 submissionType = "URL";
+                urlId = urlInfo.TryGetProperty("id", out var urlIdElement) ? urlIdElement.GetString() : null;
                 if (urlInfo.TryGetProperty("url", out var urlElement))
                 {
                     displayName = urlElement.GetString();
@@ -569,13 +585,7 @@ public sealed class VirusTotalService : IVirusTotalService
 
         displayName ??= dataElement.TryGetProperty("id", out var idElem) ? idElem.GetString() : null;
 
-        string? permalink = null;
-        if (dataElement.TryGetProperty("links", out var linksElement) && linksElement.ValueKind == JsonValueKind.Object &&
-            linksElement.TryGetProperty("self", out var selfElement))
-        {
-            permalink = selfElement.GetString();
-        }
-
+        var permalink = sha256 is not null ? ReportAddress("file", sha256) : urlId is not null ? ReportAddress("url", urlId) : null;
         var analysisId = dataElement.TryGetProperty("id", out var idElement) ? idElement.GetString() ?? string.Empty : string.Empty;
 
         return new VirusTotalAnalysis
@@ -761,14 +771,8 @@ public sealed class VirusTotalService : IVirusTotalService
             reputation = reputationValue;
         }
 
-        string? permalink = null;
-        if (dataElement.TryGetProperty("links", out var linksElement) &&
-            linksElement.ValueKind == JsonValueKind.Object &&
-            linksElement.TryGetProperty("self", out var selfElement) &&
-            selfElement.ValueKind == JsonValueKind.String)
-        {
-            permalink = selfElement.GetString();
-        }
+        // "links.self" is the address for programs. This is the page for people.
+        var permalink = sha256 is null ? null : ReportAddress("file", sha256);
 
         var id = dataElement.TryGetProperty("id", out var idElement) && idElement.ValueKind == JsonValueKind.String
             ? idElement.GetString() ?? string.Empty
@@ -797,6 +801,8 @@ public sealed class VirusTotalService : IVirusTotalService
         };
     }
 
+    private static string ReportAddress(string kind, string id) => $"https://www.virustotal.com/gui/{kind}/{id}";
+
     private static VirusTotalAnalysis MergeFileAnalysis(VirusTotalAnalysis original, VirusTotalAnalysis fileDetails)
     {
         return new VirusTotalAnalysis
@@ -822,16 +828,25 @@ public sealed class VirusTotalService : IVirusTotalService
         };
     }
 
-    private async Task<HttpResponseMessage> PostAsync(string relativeUri, HttpContent content, CancellationToken token)
-    {
-        await WaitForRequestSlotAsync(token).ConfigureAwait(false);
-        return await _httpClient.PostAsync(relativeUri, content, token).ConfigureAwait(false);
-    }
+    private Task<HttpResponseMessage> PostAsync(string uri, HttpContent content, TimeSpan timeout, CancellationToken token) =>
+        SendAsync(limited => _httpClient.PostAsync(uri, content, limited), timeout, token);
 
-    private async Task<HttpResponseMessage> GetAsync(string relativeUri, CancellationToken token)
+    private Task<HttpResponseMessage> GetAsync(string uri, CancellationToken token) =>
+        SendAsync(limited => _httpClient.GetAsync(uri, limited), RequestTimeout, token);
+
+    private async Task<HttpResponseMessage> SendAsync(Func<CancellationToken, Task<HttpResponseMessage>> send, TimeSpan timeout, CancellationToken token)
     {
         await WaitForRequestSlotAsync(token).ConfigureAwait(false);
-        return await _httpClient.GetAsync(relativeUri, token).ConfigureAwait(false);
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(token);
+        limit.CancelAfter(timeout);
+        try
+        {
+            return await send(limit.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested)
+        {
+            throw new VirusTotalException("VirusTotal did not answer in time.", HttpStatusCode.RequestTimeout);
+        }
     }
 
     private async Task WaitForRequestSlotAsync(CancellationToken token)
@@ -874,39 +889,6 @@ public sealed class VirusTotalService : IVirusTotalService
             UpdateRateLimitState(true);
             await Task.Delay(delay.Value, token).ConfigureAwait(false);
         }
-    }
-
-    private static TimeSpan? GetRetryAfterDelay(HttpResponseMessage response)
-    {
-        if (response.Headers.RetryAfter is { } retryAfter)
-        {
-            if (retryAfter.Delta is TimeSpan delta && delta > TimeSpan.Zero)
-            {
-                return delta;
-            }
-
-            if (retryAfter.Date is DateTimeOffset date)
-            {
-                var wait = date - DateTimeOffset.UtcNow;
-                if (wait > TimeSpan.Zero)
-                {
-                    return wait;
-                }
-            }
-        }
-
-        if (response.Headers.TryGetValues("Retry-After", out var values))
-        {
-            foreach (var value in values)
-            {
-                if (int.TryParse(value, out var seconds) && seconds > 0)
-                {
-                    return TimeSpan.FromSeconds(seconds);
-                }
-            }
-        }
-
-        return null;
     }
 
     private void UpdateRateLimitState(bool waiting)

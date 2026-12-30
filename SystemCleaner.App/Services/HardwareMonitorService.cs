@@ -212,7 +212,8 @@ public sealed record HardwareSnapshot(
                     // On a laptop with two, show the dedicated one.
                     gpu ??= BuildComponentSnapshot(hardware, includePower: true);
                     break;
-                case HardwareType.Memory:
+                // The library also lists virtual memory and each memory stick as memory.
+                case HardwareType.Memory when hardware.Identifier.ToString() == "/ram":
                     memory = BuildMemorySnapshot(hardware);
                     break;
                 case HardwareType.Storage:

@@ -7,6 +7,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="SystemCleaner.App" />
     <InternalsVisibleTo Include="SystemCleaner.Tests" />
   </ItemGroup>
 

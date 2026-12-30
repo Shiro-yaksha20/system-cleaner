@@ -27,7 +27,8 @@ public sealed class DuplicateCleanupModule : ICleanupModule
     {
         return Task.Run(() =>
         {
-            var items = new List<CleanupItem>();
+            var files = new List<(FileInfo File, DuplicateScanRule Rule)>();
+            var seenPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
             foreach (var rule in _rules)
             {
@@ -38,17 +39,17 @@ public sealed class DuplicateCleanupModule : ICleanupModule
                     continue;
                 }
 
-                var duplicates = FindDuplicates(root!, rule.MinimumSizeBytes, cancellationToken);
-                foreach (var duplicate in duplicates)
+                foreach (var file in FileSystemHelper.EnumerateFiles(root))
                 {
-                    var displayName = $"{rule.DisplayName}: {duplicate.Name}";
-                    items.Add(new CleanupItem(ModuleInfo, displayName, duplicate.FullName, duplicate.Length, CleanupItemType.File));
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (file.Length >= rule.MinimumSizeBytes && seenPaths.Add(file.FullName))
+                    {
+                        files.Add((file, rule));
+                    }
                 }
             }
 
-            var ordered = items
-                .GroupBy(item => item.Path, StringComparer.OrdinalIgnoreCase)
-                .Select(group => group.First())
+            var ordered = FindDuplicates(files, cancellationToken)
                 .OrderByDescending(item => item.SizeBytes)
                 .Take(200)
                 .ToArray();
@@ -70,73 +71,63 @@ public sealed class DuplicateCleanupModule : ICleanupModule
                     continue;
                 }
 
-                results.Add(FileSystemHelper.CleanFileItem(item));
+                // The kept copy may have been removed or changed since the scan, for example under Large Files.
+                if (TryHash(item.Path) is { } hash && (item.KeptCopyPath is null || hash != TryHash(item.KeptCopyPath)))
+                {
+                    results.Add(new CleanupItemResult(item, succeeded: false, bytesFreed: 0, [$"Kept '{item.Path}': there is no longer an identical copy. Scan again."]));
+                    continue;
+                }
+
+                results.Add(FileSystemHelper.RecycleFileItem(item));
             }
 
             return new CleanupExecutionResult(ModuleInfo, results);
         }, cancellationToken);
     }
 
-    private static IEnumerable<FileInfo> FindDuplicates(string root, long minimumSizeBytes, CancellationToken cancellationToken)
+    private IEnumerable<CleanupItem> FindDuplicates(IEnumerable<(FileInfo File, DuplicateScanRule Rule)> files, CancellationToken cancellationToken)
     {
-        var filesBySize = new Dictionary<long, List<FileInfo>>();
-        foreach (var file in FileSystemHelper.EnumerateFiles(root))
+        foreach (var sameSize in files.GroupBy(entry => entry.File.Length).Where(group => group.Count() > 1))
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            if (file.Length < minimumSizeBytes)
-            {
-                continue;
-            }
-
-            if (!filesBySize.TryGetValue(file.Length, out var list))
-            {
-                list = new List<FileInfo>();
-                filesBySize[file.Length] = list;
-            }
-
-            list.Add(file);
-        }
-
-        var duplicates = new List<FileInfo>();
-        using var sha256 = SHA256.Create();
-
-        foreach (var group in filesBySize.Values.Where(g => g.Count > 1))
-        {
-            var hashes = new Dictionary<string, List<FileInfo>>(StringComparer.OrdinalIgnoreCase);
-            foreach (var file in group)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                string hash;
-                try
+            var sameContent = sameSize
+                .Select(entry =>
                 {
-                    using var stream = File.OpenRead(file.FullName);
-                    hash = Convert.ToHexString(sha256.ComputeHash(stream));
-                }
-                catch
-                {
-                    continue;
-                }
+                    cancellationToken.ThrowIfCancellationRequested();
+                    return (entry.File, entry.Rule, Hash: TryHash(entry.File.FullName));
+                })
+                .Where(entry => entry.Hash is not null)
+                .GroupBy(entry => entry.Hash);
 
-                if (!hashes.TryGetValue(hash, out var list))
-                {
-                    list = new List<FileInfo>();
-                    hashes[hash] = list;
-                }
-
-                list.Add(file);
-            }
-
-            foreach (var hashGroup in hashes.Values.Where(list => list.Count > 1))
+            foreach (var group in sameContent)
             {
-                // Keep the oldest copy: it is most likely the original.
-                foreach (var duplicate in hashGroup.OrderBy(file => file.CreationTimeUtc).Skip(1))
+                // Keep a filed copy over a downloaded one, then the oldest: it is most likely the original.
+                var copies = group.OrderBy(entry => entry.Rule.RemoveFirst).ThenBy(entry => entry.File.CreationTimeUtc).ToArray();
+                var kept = copies[0].File.FullName;
+                foreach (var (file, rule, _) in copies.Skip(1))
                 {
-                    duplicates.Add(duplicate);
+                    yield return new CleanupItem(
+                        ModuleInfo,
+                        $"{rule.DisplayName}: {file.Name}, same as {kept}",
+                        file.FullName,
+                        file.Length,
+                        CleanupItemType.File,
+                        keptCopyPath: kept);
                 }
             }
         }
+    }
 
-        return duplicates;
+    private static string? TryHash(string path)
+    {
+        try
+        {
+            using var stream = File.OpenRead(path);
+            return Convert.ToHexString(SHA256.HashData(stream));
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     private static string? SafeResolve(Func<string?> resolver)
