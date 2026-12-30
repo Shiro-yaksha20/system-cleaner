@@ -1,6 +1,7 @@
 # Opens the built app, visits every tab, runs a scan and saves a picture of each. Fails if the app closes or logs an error.
 # -Dark starts in the dark theme at the smallest window size.
-param([string]$Exe, [string]$Out = 'screenshots', [switch]$Dark)
+# -Clean also removes what the scan ticks. That is real: use it only on a throwaway machine.
+param([string]$Exe, [string]$Out = 'screenshots', [switch]$Dark, [switch]$Clean)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing, System.Windows.Forms
 
@@ -11,7 +12,7 @@ New-Item -ItemType Directory -Force $Out | Out-Null
 $logs = Join-Path $env:LOCALAPPDATA 'SystemCleaner\logs'
 $settings = Join-Path $env:APPDATA 'SystemCleaner'
 New-Item -ItemType Directory -Force $settings | Out-Null
-Set-Content (Join-Path $settings 'settings.json') "{ `"Theme`": $([int]$Dark.IsPresent) }"
+Set-Content (Join-Path $settings 'settings.json') "{ `"Theme`": $([int]$Dark.IsPresent), `"RequireConfirmation`": $((-not $Clean).ToString().ToLower()) }"
 $app = Start-Process $Exe -PassThru
 $automation = [System.Windows.Automation.AutomationElement]
 $children = [System.Windows.Automation.TreeScope]::Children
@@ -69,6 +70,24 @@ try {
             if (-not (Find Button 'Scan again')) { throw 'The scan did not finish.' }
             Start-Sleep -Seconds 1
             Save 'Cleaning scanned'
+
+            if ($Clean) {
+                $buttons = $window.FindAll($descendants, (By $automation::ControlTypeProperty ([System.Windows.Automation.ControlType]::Button)))
+                $name = $buttons | ForEach-Object { $_.Current.Name } | Where-Object { $_ -like 'Clean *' } | Select-Object -First 1
+                Press $name
+                $result = $null
+                foreach ($try in 1..120) {
+                    Start-Sleep -Seconds 1
+                    if (Test-Path $logs) { $result = Get-ChildItem $logs -File | Select-String -Pattern 'Cleanup: (Freed .+)' | Select-Object -Last 1 }
+                    if ($result) { break }
+                }
+                Start-Sleep -Seconds 3
+                Save 'Cleaning cleaned'
+                $result = if ($result) { $result.Matches[0].Groups[1].Value }
+                if (-not $result -or $result -match '^Freed 0 ') { throw "Cleaning did not finish or freed nothing: '$result'." }
+                if (-not (Find Button 'Scan again')) { throw 'The page did not come back after cleaning.' }
+                Write-Host "Pressed '$name'. $result"
+            }
         }
         if ($tab -eq 'Uninstaller') {
             $row = $window.FindFirst($descendants, (By $automation::ControlTypeProperty ([System.Windows.Automation.ControlType]::DataItem)))

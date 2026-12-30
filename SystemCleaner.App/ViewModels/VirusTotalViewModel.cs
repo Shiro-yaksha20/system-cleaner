@@ -265,9 +265,14 @@ public sealed class VirusTotalViewModel : ObservableObject, IDisposable
         }
 
         var trimmed = UrlInput.Trim();
-        if (!Uri.TryCreate(trimmed, UriKind.Absolute, out _))
+        if (!trimmed.Contains("://", StringComparison.Ordinal))
         {
-            StatusMessage = "Enter a valid URL.";
+            trimmed = $"https://{trimmed}";
+        }
+
+        if (!Uri.TryCreate(trimmed, UriKind.Absolute, out var address) || address.Scheme is not ("http" or "https"))
+        {
+            StatusMessage = "This is not a web address.";
             return;
         }
 
@@ -744,7 +749,7 @@ public sealed class VirusTotalViewModel : ObservableObject, IDisposable
         }
         else if (exception.StatusCode == HttpStatusCode.RequestEntityTooLarge)
         {
-            StatusMessage = "VirusTotal refused the file because it exceeds the 32 MB limit for standard API keys.";
+            StatusMessage = "This file is too large. VirusTotal takes files up to 650 MB.";
             PublishNotification(NotificationSeverity.Warning, "File exceeds VirusTotal size limits.");
             handled = true;
             DiagnosticLogger.Log(exception, nameof(VirusTotalViewModel));
@@ -820,10 +825,7 @@ public sealed class VirusTotalViewModel : ObservableObject, IDisposable
     {
         RaisePropertyChanged(nameof(HasApiKey));
         RaiseCommandStates();
-        if (!HasApiKey)
-        {
-            StatusMessage = "Add your VirusTotal API key in Settings to submit scans.";
-        }
+        StatusMessage = HasApiKey ? "Ready." : "Add your VirusTotal API key in Settings to submit scans.";
 
         ResetQuotaInfo();
         if (HasApiKey)

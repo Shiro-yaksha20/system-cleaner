@@ -10,6 +10,7 @@ using System.Windows.Input;
 using SystemCleaner.App.Services;
 using SystemCleaner.Core.Models;
 using SystemCleaner.Core.Startup;
+using SystemCleaner.Core.Uninstall;
 
 namespace SystemCleaner.App.ViewModels;
 
@@ -348,7 +349,7 @@ public sealed class StartupManagerViewModel : ObservableObject
             return;
         }
 
-        var resolved = ResolveCommandPath(entry.Command);
+        var resolved = UninstallCommand.FindProgram(entry.Command);
         if (string.IsNullOrWhiteSpace(resolved))
         {
             StatusMessage = "Unable to resolve startup entry path.";
@@ -391,55 +392,6 @@ public sealed class StartupManagerViewModel : ObservableObject
             DiagnosticLogger.Log(ex, nameof(StartupManagerViewModel));
             PublishNotification(NotificationSeverity.Error, "Unable to open startup entry location.", ex.Message);
         }
-    }
-
-    private static string? ResolveCommandPath(string command)
-    {
-        if (string.IsNullOrWhiteSpace(command))
-        {
-            return null;
-        }
-
-        string expanded;
-        try
-        {
-            expanded = Environment.ExpandEnvironmentVariables(command).Trim();
-        }
-        catch (ArgumentException)
-        {
-            expanded = command.Trim();
-        }
-        if (expanded.Length == 0)
-        {
-            return null;
-        }
-
-        if (expanded.StartsWith("\"", StringComparison.Ordinal))
-        {
-            var endQuote = expanded.IndexOf('"', 1);
-            if (endQuote > 1)
-            {
-                return expanded.Substring(1, endQuote - 1);
-            }
-        }
-
-        if (File.Exists(expanded) || Directory.Exists(expanded))
-        {
-            return expanded;
-        }
-
-        var terminators = new[] { ' ', '\t' };
-        var splitIndex = expanded.IndexOfAny(terminators);
-        if (splitIndex > 0)
-        {
-            var candidate = expanded[..splitIndex];
-            if (File.Exists(candidate) || Directory.Exists(candidate))
-            {
-                return candidate;
-            }
-        }
-
-        return expanded;
     }
 
     private Task<bool> ConfirmStartupChangeAsync(StartupEntryViewModel entry, bool desiredState)

@@ -263,7 +263,7 @@ public sealed class UninstallerViewModel : ObservableObject
         {
             UpdateStatus(force ? "Running forced uninstall..." : "Uninstalling selected applications...");
             var uninstallOptions = force
-                ? new UninstallOptions(true, CreateRestorePoint: true, ResidualCleanupMode: ResidualCleanupMode.Cleanup, ShredResidualFiles: true)
+                ? new UninstallOptions(true, CreateRestorePoint: true, ResidualCleanupMode: ResidualCleanupMode.Cleanup)
                 : new UninstallOptions(false, ResidualCleanupMode: ResidualCleanupMode.ScanOnly);
             var result = await _service.UninstallAsync(selected.Select(app => app.Application), uninstallOptions, token);
             foreach (var message in result.Messages)
@@ -410,7 +410,7 @@ public sealed class UninstallerViewModel : ObservableObject
             }
             else
             {
-                UpdateStatus(extension.Browser is "Chrome" or "Edge"
+                UpdateStatus(extension.Browser is "Chrome" or "Edge" or "Brave"
                     ? $"Remove this one inside {extension.Browser}: open {extension.Browser.ToLowerInvariant()}://extensions there."
                     : "Unable to remove extension.", NotificationSeverity.Warning);
             }
@@ -498,7 +498,7 @@ public sealed class UninstallerViewModel : ObservableObject
         }
 
         var action = force ? "force uninstall" : "uninstall";
-        var message = $"You are about to {action} {apps.Count} application{(apps.Count == 1 ? string.Empty : "s")}: {preview}.\n{(force ? "Their leftover folders, registry keys, services and tasks will be deleted for good.\n" : string.Empty)}Do you want to continue?";
+        var message = $"You are about to {action} {apps.Count} application{(apps.Count == 1 ? string.Empty : "s")}: {preview}.\n{(force ? "Their leftover folders go to the Recycle Bin. Registry keys are saved to a file first. Services and scheduled tasks are deleted for good.\n" : string.Empty)}Do you want to continue?";
         return _confirmationService.ConfirmAsync("Confirm Uninstall", message);
     }
 
@@ -515,7 +515,7 @@ public sealed class UninstallerViewModel : ObservableObject
             sample += Environment.NewLine + "• ...";
         }
 
-        var message = $"Remove {residuals.Count} residual item{(residuals.Count == 1 ? string.Empty : "s")} from disk?\n{sample}\nProceed with cleanup?";
+        var message = $"Remove {residuals.Count} residual item{(residuals.Count == 1 ? string.Empty : "s")}?\n{sample}\nFiles and folders go to the Recycle Bin, and registry keys are saved to a file first. Services and scheduled tasks are deleted for good.";
         return _confirmationService.ConfirmAsync("Confirm Residual Cleanup", message);
     }
 
@@ -600,6 +600,7 @@ public sealed class UninstallerViewModel : ObservableObject
         InvokeOnUi(() =>
         {
             var snapshot = Applications.ToArray();
+            var ticked = snapshot.Where(app => app.IsSelected).Select(app => app.RegistryKeyPath).ToHashSet(StringComparer.OrdinalIgnoreCase);
             foreach (var existing in snapshot)
             {
                 existing.PropertyChanged -= OnApplicationPropertyChanged;
@@ -608,7 +609,7 @@ public sealed class UninstallerViewModel : ObservableObject
             Applications.Clear();
             foreach (var app in applications)
             {
-                var viewModel = new InstalledApplicationViewModel(app);
+                var viewModel = new InstalledApplicationViewModel(app) { IsSelected = ticked.Contains(app.RegistryKeyPath) };
                 viewModel.PropertyChanged += OnApplicationPropertyChanged;
                 Applications.Add(viewModel);
             }

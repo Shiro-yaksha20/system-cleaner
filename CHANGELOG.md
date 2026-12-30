@@ -4,6 +4,34 @@ All notable changes to this project will be documented in this file. The format 
 
 ## Unreleased
 
+## 3.1.0 - 2026-12-31
+
+### Changed: your own files can come back
+- Large files, duplicates and leftover folders go to the Recycle Bin. Before, they were deleted for good.
+- A leftover registry key is saved to a file before it is deleted. A double click on that file puts it back.
+- Force uninstall no longer overwrites leftover files so that they cannot be recovered.
+- The question before a cleanup says what goes to the Recycle Bin and what is deleted for good.
+
+### Fixed: deleting the wrong things
+- Temporary files less than a day old stay. Before, files that open programs and installers still used could go, and so could the folder that SystemCleaner itself was running from.
+- A duplicate is compared with the kept copy again just before it goes. It stays if either file has changed.
+- When a file was in Downloads and in a folder you filed it in, only copies within one folder were found. Now all folders are compared, and the filed copy is kept.
+- Services that belong to Windows are never listed as leftovers.
+
+### Fixed: things that did not work
+- After a cleanup, parts of the page could stop updating.
+- Restore points before a cleanup asked Windows for a kind that does not exist, and the uninstaller said one was made when Windows had refused.
+- Memory use went blank on some computers.
+- One folder that could not be read stopped the whole scan.
+- VirusTotal: links open the report page, a known file can be refreshed, files up to 650 MB can be sent, and a used-up quota is reported at once.
+- A damaged settings file lost the VirusTotal key.
+- Extensions show for every Firefox profile, by name, and one damaged extension no longer hides the others.
+- Ticks in the app list stay after a refresh.
+
+### Added
+- Brave extensions, and the script and graphics caches of Edge, Chrome and Brave.
+- Web links and more script types from the Startup folder.
+
 ## 3.0.0 - 2026-12-29
 
 ### Changed: a new look

@@ -14,7 +14,5 @@ public interface IUninstallerService
 
     Task<ResidualCleanupResult> CleanupResidualItemsAsync(IEnumerable<ResidualItem> residualItems, CancellationToken cancellationToken = default);
 
-    Task<ResidualCleanupResult> CleanupResidualItemsAsync(IEnumerable<ResidualItem> residualItems, ResidualCleanupOptions options, CancellationToken cancellationToken = default);
-
     Task<bool> RemoveBrowserExtensionAsync(BrowserExtensionInfo extension, CancellationToken cancellationToken = default);
 }

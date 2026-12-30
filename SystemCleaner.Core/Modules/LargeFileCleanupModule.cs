@@ -69,7 +69,7 @@ public sealed class LargeFileCleanupModule : ICleanupModule
                     continue;
                 }
 
-                var result = FileSystemHelper.CleanFileItem(item);
+                var result = FileSystemHelper.RecycleFileItem(item);
                 results.Add(result);
             }
 

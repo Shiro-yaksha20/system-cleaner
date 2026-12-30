@@ -9,6 +9,8 @@ namespace SystemCleaner.Core.Modules;
 
 public static class CleanupModuleCatalog
 {
+    private static readonly TimeSpan TempAge = TimeSpan.FromDays(1);
+
     public static IReadOnlyList<ICleanupModule> CreateDefaultModules()
     {
         var modules = new List<ICleanupModule>
@@ -26,13 +28,13 @@ public static class CleanupModuleCatalog
     private static ICleanupModule CreateTemporaryFilesModule()
     {
         var rules = new List<DirectoryCleanupRule>();
-        AddRuleIfUnique(rules, "User Temp", () => Path.GetTempPath());
-        AddRuleIfUnique(rules, "Windows Temp", () => CombineSafe(GetWindowsDirectory(), "Temp"), requiresElevation: true);
+        AddRuleIfUnique(rules, "User Temp", () => Path.GetTempPath(), minimumAge: TempAge);
+        AddRuleIfUnique(rules, "Windows Temp", () => CombineSafe(GetWindowsDirectory(), "Temp"), requiresElevation: true, minimumAge: TempAge);
         AddRuleIfUnique(rules, "Internet Cache", TryGetInternetCachePath);
         AddRuleIfUnique(rules, "IE Temp", () => CombineSafe(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Microsoft", "Windows", "INetCache"));
 
         return new DirectoryCleanupModule(
-            new CleanupModuleInfo("temp-files", "Temporary Files", "Removes temporary operating system and application data."),
+            new CleanupModuleInfo("temp-files", "Temporary Files", "Removes temporary files that are more than a day old. Newer ones stay, because a running program or installer may still need them."),
             rules);
     }
 
@@ -65,7 +67,7 @@ public static class CleanupModuleCatalog
                 "Large Files",
                 "Highlights oversized files in common folders so you can archive or remove them.",
                 IsQuickCleanSafe: false,
-                Warning: "Review each file before deleting—large media or installers may still be needed."),
+                Warning: "These are your own files. Check each one before you tick it. They go to the Recycle Bin, so empty the bin to get the space back."),
             rules);
     }
 
@@ -73,7 +75,7 @@ public static class CleanupModuleCatalog
     {
         var rules = new List<DuplicateScanRule>
         {
-            new("Downloads", () => CombineSafe(GetKnownFolder(Environment.SpecialFolder.UserProfile), "Downloads"), minimumSizeBytes: 20L * 1024 * 1024),
+            new("Downloads", () => CombineSafe(GetKnownFolder(Environment.SpecialFolder.UserProfile), "Downloads"), minimumSizeBytes: 20L * 1024 * 1024, removeFirst: true),
             new("Documents", () => GetKnownFolder(Environment.SpecialFolder.MyDocuments), minimumSizeBytes: 15L * 1024 * 1024),
             new("Pictures", () => GetKnownFolder(Environment.SpecialFolder.MyPictures), minimumSizeBytes: 10L * 1024 * 1024),
             new("Videos", () => GetKnownFolder(Environment.SpecialFolder.MyVideos), minimumSizeBytes: 20L * 1024 * 1024)
@@ -83,9 +85,9 @@ public static class CleanupModuleCatalog
             new CleanupModuleInfo(
                 "duplicate-files",
                 "Duplicate Files",
-                "Finds duplicate files across common media and document folders for manual review.",
+                "Finds files that are stored more than once in Downloads, Documents, Pictures and Videos.",
                 IsQuickCleanSafe: false,
-                Warning: "Only remove copies you are certain are safe to delete—originals are not automatically preserved."),
+                Warning: "One copy of each file is always kept. The others go to the Recycle Bin, so empty the bin to get the space back."),
             rules);
     }
 
@@ -111,14 +113,11 @@ public static class CleanupModuleCatalog
 
         foreach (var profileDirectory in EnumerateDirectoriesSafe(basePath))
         {
-            var cachePath = CombineSafe(profileDirectory, "Cache");
-            if (cachePath is null)
+            // Pages, compiled scripts and graphics. The browser makes all three again.
+            foreach (var cache in new[] { "Cache", "Code Cache", "GPUCache" })
             {
-                continue;
+                AddRuleIfUnique(rules, $"{browserName} ({Path.GetFileName(profileDirectory)}, {cache})", () => CombineSafe(profileDirectory, cache));
             }
-
-            var displayName = $"{browserName} ({Path.GetFileName(profileDirectory)})";
-            AddRuleIfUnique(rules, displayName, () => cachePath);
         }
     }
 
@@ -143,9 +142,9 @@ public static class CleanupModuleCatalog
         }
     }
 
-    private static void AddRuleIfUnique(ICollection<DirectoryCleanupRule> rules, string displayName, Func<string?> pathResolver, bool requiresElevation = false)
+    private static void AddRuleIfUnique(ICollection<DirectoryCleanupRule> rules, string displayName, Func<string?> pathResolver, bool requiresElevation = false, TimeSpan? minimumAge = null)
     {
-        var rule = new DirectoryCleanupRule(displayName, pathResolver, requiresElevation);
+        var rule = new DirectoryCleanupRule(displayName, pathResolver, requiresElevation, minimumAge);
         if (rules.Any(existing => string.Equals(existing.DisplayName, displayName, StringComparison.OrdinalIgnoreCase)))
         {
             return;

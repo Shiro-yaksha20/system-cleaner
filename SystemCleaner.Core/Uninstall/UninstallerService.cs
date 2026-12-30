@@ -1,18 +1,16 @@
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
-using System.Management;
 using System.Runtime.Versioning;
 using System.ServiceProcess;
 using System.Text;
-using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Win32;
+using SystemCleaner.Core.Services;
 using SystemCleaner.Core.Utilities;
 
 namespace SystemCleaner.Core.Uninstall;
@@ -20,8 +18,10 @@ namespace SystemCleaner.Core.Uninstall;
 [SupportedOSPlatform("windows")]
 public sealed class UninstallerService : IUninstallerService
 {
+    public static string RegistryBackupFolder { get; } =
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SystemCleaner", "registry-backups");
+
     private readonly IReadOnlyList<ISoftwareInventoryProvider> _inventoryProviders;
-    private readonly IBrowserExtensionProvider _extensionProvider;
     private readonly IReadOnlyList<IResidualScanner> _residualScanners;
     private readonly IReadOnlyList<IResidualCleanupHandler> _cleanupHandlers;
 
@@ -31,8 +31,6 @@ public sealed class UninstallerService : IUninstallerService
         {
             new RegistrySoftwareInventoryProvider()
         };
-
-        _extensionProvider = new BrowserExtensionProvider();
 
         _residualScanners = new IResidualScanner[]
         {
@@ -98,11 +96,11 @@ public sealed class UninstallerService : IUninstallerService
 
             try
             {
-                foreach (var extension in _extensionProvider.Scan(cancellationToken, issues))
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    extensions.Add(extension);
-                }
+                extensions.AddRange(BrowserExtensionScanner.Scan(
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                    issues,
+                    cancellationToken));
             }
             catch (OperationCanceledException)
             {
@@ -136,11 +134,9 @@ public sealed class UninstallerService : IUninstallerService
 
         if (options.CreateRestorePoint)
         {
-            var restoreMessage = TryCreateRestorePoint();
-            if (!string.IsNullOrWhiteSpace(restoreMessage))
-            {
-                messages.Add(restoreMessage);
-            }
+            messages.Add(RestorePoint.TryCreate("SystemCleaner uninstall") is { } problem
+                ? $"No restore point was made: {problem}"
+                : "A restore point is in place.");
         }
 
         foreach (var app in targetList)
@@ -194,7 +190,7 @@ public sealed class UninstallerService : IUninstallerService
 
                 if (options.ResidualCleanupMode == ResidualCleanupMode.Cleanup)
                 {
-                    var cleanupResult = await CleanupResidualItemsAsync(residuals, options.CreateCleanupOptions(), cancellationToken).ConfigureAwait(false);
+                    var cleanupResult = await CleanupResidualItemsAsync(residuals, cancellationToken).ConfigureAwait(false);
                     messages.AddRange(cleanupResult.Messages);
                     if (cleanupResult.Failed > 0)
                     {
@@ -276,11 +272,6 @@ public sealed class UninstallerService : IUninstallerService
 
     public Task<ResidualCleanupResult> CleanupResidualItemsAsync(IEnumerable<ResidualItem> residualItems, CancellationToken cancellationToken = default)
     {
-        return CleanupResidualItemsAsync(residualItems, ResidualCleanupOptions.Default, cancellationToken);
-    }
-
-    public Task<ResidualCleanupResult> CleanupResidualItemsAsync(IEnumerable<ResidualItem> residualItems, ResidualCleanupOptions options, CancellationToken cancellationToken = default)
-    {
         if (residualItems is null)
         {
             throw new ArgumentNullException(nameof(residualItems));
@@ -310,7 +301,7 @@ public sealed class UninstallerService : IUninstallerService
 
                 try
                 {
-                    var outcome = handler.Cleanup(item, options);
+                    var outcome = handler.Cleanup(item);
                     if (outcome)
                     {
                         removed++;
@@ -455,24 +446,6 @@ public sealed class UninstallerService : IUninstallerService
         using var baseKey = RegistryKey.OpenBaseKey(hive, RegistryView.Registry64);
         using var key = baseKey.OpenSubKey(keyPath);
         return key is not null;
-    }
-
-    private static string TryCreateRestorePoint()
-    {
-        try
-        {
-            using var restoreClass = new ManagementClass("SystemRestore");
-            var inParams = restoreClass.GetMethodParameters("CreateRestorePoint");
-            inParams["Description"] = "System Cleaner Uninstall";
-            inParams["RestorePointType"] = 12; // Modify Settings
-            inParams["EventType"] = 100;
-            restoreClass.InvokeMethod("CreateRestorePoint", inParams, null);
-            return "System restore point created.";
-        }
-        catch (Exception ex)
-        {
-            return $"Restore point creation failed: {ex.Message}";
-        }
     }
 
     private interface ISoftwareInventoryProvider
@@ -640,196 +613,6 @@ public sealed class UninstallerService : IUninstallerService
 
             return false;
         }
-    }
-
-    private interface IBrowserExtensionProvider
-    {
-        IEnumerable<BrowserExtensionInfo> Scan(CancellationToken cancellationToken, IList<string> issues);
-    }
-
-    private sealed class BrowserExtensionProvider : IBrowserExtensionProvider
-    {
-        public IEnumerable<BrowserExtensionInfo> Scan(CancellationToken cancellationToken, IList<string> issues)
-        {
-            foreach (var scope in new[]
-            {
-                Environment.SpecialFolder.LocalApplicationData,
-                Environment.SpecialFolder.ApplicationData
-            })
-            {
-                string root;
-                try
-                {
-                    root = Environment.GetFolderPath(scope);
-                }
-                catch (Exception ex)
-                {
-                    issues.Add($"Unable to resolve {scope}: {ex.Message}");
-                    continue;
-                }
-
-                if (string.IsNullOrWhiteSpace(root) || !Directory.Exists(root))
-                {
-                    continue;
-                }
-
-                foreach (var item in EnumerateChrome(root, cancellationToken, issues))
-                {
-                    yield return item;
-                }
-
-                foreach (var item in EnumerateEdge(root, cancellationToken, issues))
-                {
-                    yield return item;
-                }
-
-                foreach (var item in EnumerateFirefox(root, cancellationToken, issues))
-                {
-                    yield return item;
-                }
-            }
-        }
-
-        private static IEnumerable<BrowserExtensionInfo> EnumerateChrome(string root, CancellationToken token, IList<string> issues)
-        {
-            var extensionsPath = Path.Combine(root, "Google", "Chrome", "User Data");
-            if (!Directory.Exists(extensionsPath))
-            {
-                yield break;
-            }
-
-            foreach (var profileDir in Directory.EnumerateDirectories(extensionsPath, "*", SearchOption.TopDirectoryOnly))
-            {
-                token.ThrowIfCancellationRequested();
-
-                var extensionDir = Path.Combine(profileDir, "Extensions");
-                if (!Directory.Exists(extensionDir))
-                {
-                    continue;
-                }
-
-                foreach (var extension in Directory.EnumerateDirectories(extensionDir))
-                {
-                    token.ThrowIfCancellationRequested();
-                    var name = TryReadManifestName(extension, issues) ?? Path.GetFileName(extension);
-                    yield return new BrowserExtensionInfo("Chrome", name ?? "Unknown", extension, canRemove: true, flagged: false);
-                }
-            }
-        }
-
-        private static IEnumerable<BrowserExtensionInfo> EnumerateEdge(string root, CancellationToken token, IList<string> issues)
-        {
-            var extensionsPath = Path.Combine(root, "Microsoft", "Edge", "User Data");
-            if (!Directory.Exists(extensionsPath))
-            {
-                yield break;
-            }
-
-            foreach (var profileDir in Directory.EnumerateDirectories(extensionsPath, "*", SearchOption.TopDirectoryOnly))
-            {
-                token.ThrowIfCancellationRequested();
-                var extensionDir = Path.Combine(profileDir, "Extensions");
-                if (!Directory.Exists(extensionDir))
-                {
-                    continue;
-                }
-
-                foreach (var extension in Directory.EnumerateDirectories(extensionDir))
-                {
-                    token.ThrowIfCancellationRequested();
-                    var name = TryReadManifestName(extension, issues) ?? Path.GetFileName(extension);
-                    yield return new BrowserExtensionInfo("Edge", name ?? "Unknown", extension, canRemove: true, flagged: false);
-                }
-            }
-        }
-
-        private static IEnumerable<BrowserExtensionInfo> EnumerateFirefox(string root, CancellationToken token, IList<string> issues)
-        {
-            var extensionsPath = Path.Combine(root, "Mozilla", "Firefox", "Profiles");
-            if (!Directory.Exists(extensionsPath))
-            {
-                yield break;
-            }
-
-            foreach (var profileDir in Directory.EnumerateDirectories(extensionsPath, "*.default*", SearchOption.TopDirectoryOnly))
-            {
-                token.ThrowIfCancellationRequested();
-                var extensionDir = Path.Combine(profileDir, "extensions");
-                if (!Directory.Exists(extensionDir))
-                {
-                    continue;
-                }
-
-                foreach (var extensionFile in Directory.EnumerateFiles(extensionDir, "*.xpi"))
-                {
-                    token.ThrowIfCancellationRequested();
-                    var name = Path.GetFileNameWithoutExtension(extensionFile) ?? "Unknown";
-                    yield return new BrowserExtensionInfo("Firefox", name, extensionFile, canRemove: true, flagged: false);
-                }
-            }
-        }
-
-        private static string? TryReadManifestName(string extensionPath, IList<string> issues)
-        {
-            var manifestPath = Path.Combine(extensionPath, "manifest.json");
-            if (!File.Exists(manifestPath))
-            {
-                foreach (var dir in Directory.GetDirectories(extensionPath))
-                {
-                    manifestPath = Path.Combine(dir, "manifest.json");
-                    if (File.Exists(manifestPath))
-                    {
-                        break;
-                    }
-                }
-
-                if (!File.Exists(manifestPath))
-                {
-                    return null;
-                }
-            }
-
-            try
-            {
-                using var stream = File.OpenRead(manifestPath);
-                using var document = JsonDocument.Parse(stream);
-                if (document.RootElement.TryGetProperty("name", out var nameProperty))
-                {
-                    var value = nameProperty.GetString();
-                    if (!string.IsNullOrWhiteSpace(value))
-                    {
-                        return value.StartsWith("__MSG_", StringComparison.Ordinal)
-                            ? TryReadLocalizedName(manifestPath, document.RootElement, value)
-                            : value;
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                issues.Add($"Manifest read failed for {manifestPath}: {ex.Message}");
-            }
-
-            return null;
-        }
-    }
-
-    /// <summary>
-    /// Store extensions keep their name in a language file and only put "__MSG_key__" in the manifest.
-    /// </summary>
-    private static string? TryReadLocalizedName(string manifestPath, JsonElement manifest, string placeholder)
-    {
-        var key = placeholder["__MSG_".Length..].TrimEnd('_');
-        if (!manifest.TryGetProperty("default_locale", out var locale) || Path.GetDirectoryName(manifestPath) is not { } folder)
-        {
-            return null;
-        }
-
-        using var stream = File.OpenRead(Path.Combine(folder, "_locales", locale.GetString() ?? "en", "messages.json"));
-        using var messages = JsonDocument.Parse(stream);
-        return messages.RootElement.EnumerateObject()
-            .Where(entry => entry.Name.Equals(key, StringComparison.OrdinalIgnoreCase))
-            .Select(entry => entry.Value.GetProperty("message").GetString())
-            .FirstOrDefault();
     }
 
     private interface IResidualScanner
@@ -1045,10 +828,25 @@ public sealed class UninstallerService : IUninstallerService
 
                 if (names.Contains(ResidualNames.Normalize(service.ServiceName)) || names.Contains(ResidualNames.Normalize(service.DisplayName)))
                 {
+                    if (BelongsToWindows(service.ServiceName))
+                    {
+                        continue;
+                    }
+
                     yield return ResidualItem.Service(app.Name, service.ServiceName, "Service Controller");
                 }
             }
         }
+    }
+
+    /// <summary>A service that runs from the Windows folder is part of Windows, whatever its name is.</summary>
+    private static bool BelongsToWindows(string serviceName)
+    {
+        using var key = Registry.LocalMachine.OpenSubKey($@"SYSTEM\CurrentControlSet\Services\{serviceName}");
+        var command = key?.GetValue("ImagePath") as string ?? string.Empty;
+        var program = FileSystemHelper.NormalizePath(UninstallCommand.Split(command).FileName);
+        var windows = FileSystemHelper.NormalizePath(Environment.GetFolderPath(Environment.SpecialFolder.Windows));
+        return program is not null && windows is not null && FileSystemHelper.IsSameOrInside(program, windows);
     }
 
     private sealed class ScheduledTaskResidualScanner : IResidualScanner
@@ -1091,23 +889,29 @@ public sealed class UninstallerService : IUninstallerService
     {
         bool CanHandle(ResidualItemKind kind);
 
-        bool Cleanup(ResidualItem item, ResidualCleanupOptions options);
+        bool Cleanup(ResidualItem item);
     }
 
     private sealed class DirectoryCleanupHandler : IResidualCleanupHandler
     {
         public bool CanHandle(ResidualItemKind kind) => kind == ResidualItemKind.Directory;
 
-        public bool Cleanup(ResidualItem item, ResidualCleanupOptions options)
+        public bool Cleanup(ResidualItem item)
         {
             if (FileSystemHelper.IsSharedFolder(item.Path))
             {
                 throw new InvalidOperationException("this folder is shared with other apps or Windows.");
             }
 
+            if (new DirectoryInfo(item.Path).LinkTarget is not null)
+            {
+                Directory.Delete(item.Path); // Only the link goes, not the folder it points to.
+                return true;
+            }
+
             if (Directory.Exists(item.Path))
             {
-                Directory.Delete(item.Path, recursive: true);
+                RecycleBin.Move(item.Path);
                 return true;
             }
 
@@ -1119,54 +923,15 @@ public sealed class UninstallerService : IUninstallerService
     {
         public bool CanHandle(ResidualItemKind kind) => kind == ResidualItemKind.File;
 
-        public bool Cleanup(ResidualItem item, ResidualCleanupOptions options)
+        public bool Cleanup(ResidualItem item)
         {
             if (File.Exists(item.Path))
             {
-                if (options.ShredFiles)
-                {
-                    ShredFile(item.Path);
-                }
-                else
-                {
-                    File.Delete(item.Path);
-                }
-
+                RecycleBin.Move(item.Path);
                 return true;
             }
 
             return false;
-        }
-
-        private static void ShredFile(string path)
-        {
-            var fileInfo = new FileInfo(path);
-            if (!fileInfo.Exists)
-            {
-                return;
-            }
-
-            var length = fileInfo.Length;
-            using var stream = new FileStream(path, FileMode.Open, FileAccess.Write, FileShare.None);
-            var random = new Random();
-            Span<byte> buffer = stackalloc byte[8192];
-
-            for (var pass = 0; pass < 3; pass++)
-            {
-                stream.Position = 0;
-                var remaining = length;
-                while (remaining > 0)
-                {
-                    random.NextBytes(buffer);
-                    var toWrite = (int)Math.Min(buffer.Length, remaining);
-                    stream.Write(buffer[..toWrite]);
-                    remaining -= toWrite;
-                }
-                stream.Flush(true);
-            }
-
-            stream.Close();
-            File.Delete(path);
         }
     }
 
@@ -1174,7 +939,7 @@ public sealed class UninstallerService : IUninstallerService
     {
         public bool CanHandle(ResidualItemKind kind) => kind == ResidualItemKind.RegistryKey || kind == ResidualItemKind.RegistryValue;
 
-        public bool Cleanup(ResidualItem item, ResidualCleanupOptions options)
+        public bool Cleanup(ResidualItem item)
         {
             if (!RegistryTarget.TryParse(item.Path, out var hive, out var keyPath, out var valueName))
             {
@@ -1188,6 +953,8 @@ public sealed class UninstallerService : IUninstallerService
                 return false;
             }
 
+            Backup($"{RegistryTarget.HiveName(hive)}\\{keyPath}");
+
             if (valueName is not null)
             {
                 key.DeleteValue(valueName);
@@ -1198,6 +965,15 @@ public sealed class UninstallerService : IUninstallerService
             }
 
             return true;
+        }
+
+        // There is no Recycle Bin for the registry. A double click on the file puts the key back.
+        private static void Backup(string key)
+        {
+            Directory.CreateDirectory(UninstallerService.RegistryBackupFolder);
+            var name = string.Concat(key.Split('\\')[^1].Select(c => char.IsLetterOrDigit(c) ? c : '_'));
+            var file = Path.Combine(UninstallerService.RegistryBackupFolder, $"{DateTime.Now:yyyyMMdd-HHmmss-fff}-{name[..Math.Min(name.Length, 60)]}.reg");
+            RunTool("reg.exe", "export", key, file, "/y", "/reg:64");
         }
     }
 
@@ -1221,7 +997,7 @@ public sealed class UninstallerService : IUninstallerService
     {
         public bool CanHandle(ResidualItemKind kind) => kind == ResidualItemKind.Service;
 
-        public bool Cleanup(ResidualItem item, ResidualCleanupOptions options)
+        public bool Cleanup(ResidualItem item)
         {
             try
             {
@@ -1241,7 +1017,7 @@ public sealed class UninstallerService : IUninstallerService
     {
         public bool CanHandle(ResidualItemKind kind) => kind == ResidualItemKind.ScheduledTask;
 
-        public bool Cleanup(ResidualItem item, ResidualCleanupOptions options)
+        public bool Cleanup(ResidualItem item)
         {
             // The file path below System32\Tasks is the task's own name, folders included.
             var tasksRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "Tasks");
@@ -1335,7 +1111,7 @@ public sealed class UninstallerService : IUninstallerService
             {
                 insights.Add(new SoftwareHealthInsight(
                     "Browser extensions detected",
-                    $"{extensions.Count} extension(s) installed across Chrome, Edge, or Firefox.",
+                    $"{extensions.Count} extension(s) installed in your browsers.",
                     SoftwareHealthSeverity.Info));
             }
 

@@ -29,9 +29,12 @@ public sealed class AppSettingsService : IAppSettingsService
     private readonly string _apiKeyPath;
 
     public AppSettingsService()
+        : this(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "SystemCleaner"))
     {
-        var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
-        var folder = Path.Combine(appData, "SystemCleaner");
+    }
+
+    internal AppSettingsService(string folder)
+    {
         Directory.CreateDirectory(folder);
         _settingsPath = Path.Combine(folder, "settings.json");
         _apiKeyPath = Path.Combine(folder, "virustotal.key");
@@ -59,10 +62,13 @@ public sealed class AppSettingsService : IAppSettingsService
             await PopulateVirusTotalKeyAsync(_cached, cancellationToken).ConfigureAwait(false);
             return _cached.Clone();
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             DiagnosticLogger.Log(ex, nameof(AppSettingsService));
+            // Keep the damaged file to look at, and keep the key: it is in a file of its own.
+            TryKeepDamagedFile();
             _cached = new AppSettings();
+            await PopulateVirusTotalKeyAsync(_cached, cancellationToken).ConfigureAwait(false);
             return _cached.Clone();
         }
         finally
@@ -88,8 +94,10 @@ public sealed class AppSettingsService : IAppSettingsService
             var persisted = _cached.Clone();
             persisted.VirusTotalApiKey = null;
 
-            await using var stream = new FileStream(_settingsPath, FileMode.Create, FileAccess.Write, FileShare.None, 4096, FileOptions.Asynchronous);
-            await JsonSerializer.SerializeAsync(stream, persisted, SerializerOptions, cancellationToken).ConfigureAwait(false);
+            // Written beside the old file first: a crash halfway must not leave half a file.
+            var temporary = _settingsPath + ".new";
+            await File.WriteAllTextAsync(temporary, JsonSerializer.Serialize(persisted, SerializerOptions), cancellationToken).ConfigureAwait(false);
+            File.Move(temporary, _settingsPath, overwrite: true);
         }
         catch (Exception ex)
         {
@@ -98,6 +106,18 @@ public sealed class AppSettingsService : IAppSettingsService
         finally
         {
             _syncRoot.Release();
+        }
+    }
+
+    private void TryKeepDamagedFile()
+    {
+        try
+        {
+            File.Copy(_settingsPath, _settingsPath + ".damaged", overwrite: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            DiagnosticLogger.Log(ex, nameof(AppSettingsService));
         }
     }
 

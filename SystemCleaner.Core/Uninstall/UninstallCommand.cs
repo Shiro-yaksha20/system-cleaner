@@ -1,10 +1,18 @@
 using System;
+using System.IO;
 using System.Text.RegularExpressions;
 
 namespace SystemCleaner.Core.Uninstall;
 
 internal static class UninstallCommand
 {
+    /// <summary>The program a registry command starts. The command can also be just a path, such as a shortcut's.</summary>
+    public static string FindProgram(string command)
+    {
+        var expanded = Environment.ExpandEnvironmentVariables(command).Trim();
+        return Path.Exists(expanded) ? expanded : Split(expanded).FileName;
+    }
+
     /// <summary>
     /// Splits a registry uninstall string into the program and its arguments. Paths with spaces are often unquoted there.
     /// </summary>

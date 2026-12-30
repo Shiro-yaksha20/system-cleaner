@@ -10,7 +10,9 @@ public sealed class CleanupItem
         string path,
         long sizeBytes,
         CleanupItemType itemType,
-        bool requiresElevation = false)
+        bool requiresElevation = false,
+        string? keptCopyPath = null,
+        DateTime? onlyBeforeUtc = null)
     {
         Module = module ?? throw new ArgumentNullException(nameof(module));
         DisplayName = displayName ?? throw new ArgumentNullException(nameof(displayName));
@@ -18,6 +20,8 @@ public sealed class CleanupItem
         SizeBytes = sizeBytes;
         ItemType = itemType;
         RequiresElevation = requiresElevation;
+        KeptCopyPath = keptCopyPath;
+        OnlyBeforeUtc = onlyBeforeUtc;
     }
 
     public CleanupModuleInfo Module { get; }
@@ -31,4 +35,10 @@ public sealed class CleanupItem
     public CleanupItemType ItemType { get; }
 
     public bool RequiresElevation { get; }
+
+    /// <summary>For a duplicate: the identical file that stays.</summary>
+    public string? KeptCopyPath { get; }
+
+    /// <summary>For a folder: files made or changed after this are left alone.</summary>
+    public DateTime? OnlyBeforeUtc { get; }
 }

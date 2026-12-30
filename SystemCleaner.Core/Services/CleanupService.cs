@@ -28,7 +28,18 @@ public sealed class CleanupService : ICleanupService
             cancellationToken.ThrowIfCancellationRequested();
             var module = _modules[index];
             progress?.Report(new CleanupProgressUpdate($"Scanning {module.ModuleInfo.Name}...", index, _modules.Count));
-            var result = await module.ScanAsync(cancellationToken).ConfigureAwait(false);
+            CleanupScanResult result;
+            try
+            {
+                result = await module.ScanAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // One folder that cannot be read must not hide what the others found.
+                progress?.Report(new CleanupProgressUpdate($"Could not scan {module.ModuleInfo.Name}: {ex.Message}", index, _modules.Count));
+                continue;
+            }
+
             if (result.Items.Count > 0)
             {
                 results.Add(result);

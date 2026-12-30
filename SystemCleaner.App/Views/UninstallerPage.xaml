@@ -150,7 +150,7 @@
                 <DockPanel Margin="0,12,0,0">
                     <DockPanel DockPanel.Dock="Top" Margin="0,0,0,12">
                         <Button DockPanel.Dock="Right" Content="Remove" Command="{Binding RemoveExtensionCommand}" />
-                        <TextBlock VerticalAlignment="Center" Style="{StaticResource Quiet}" Text="Extensions found in your browsers. Chrome and Edge only let you remove theirs from inside the browser." />
+                        <TextBlock VerticalAlignment="Center" Style="{StaticResource Quiet}" Text="Extensions found in your browsers. Chrome, Edge and Brave only let you remove theirs from inside the browser." />
                     </DockPanel>
                     <Border Style="{StaticResource Panel}" Padding="0">
                         <Grid>
