@@ -22,7 +22,7 @@
 
   <!-- The app itself only builds for Windows, so its parts without a screen are tested from source. -->
   <ItemGroup>
-    <Compile Include="..\SystemCleaner.App\Services\VirusTotal*.cs;..\SystemCleaner.App\Services\IVirusTotalService.cs;..\SystemCleaner.App\Services\DiagnosticLogger.cs;..\SystemCleaner.App\Settings\*.cs;..\SystemCleaner.App\ViewModels\ThemeMode.cs" LinkBase="App" />
+    <Compile Include="..\SystemCleaner.App\Services\VirusTotal*.cs;..\SystemCleaner.App\Services\IVirusTotalService.cs;..\SystemCleaner.App\Settings\*.cs;..\SystemCleaner.App\ViewModels\ThemeMode.cs" LinkBase="App" />
     <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.16" />
   </ItemGroup>
 

@@ -43,7 +43,7 @@ jobs:
       - name: Open the packaged app, in dark
         run: |
           dotnet publish SystemCleaner.App/SystemCleaner.App.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o publish/win-x64
-          ./tools/screenshots.ps1 -Exe publish/win-x64/SystemCleaner.App.exe -Dark
+          ./tools/screenshots.ps1 -Exe publish/win-x64/SystemCleaner.App.exe -Dark -Clean
 
       - name: Upload screenshots
         if: always()
