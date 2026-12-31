@@ -1,12 +1,50 @@
 name: Release
 
+# A push to master releases the version in SystemCleaner.App.csproj, unless it is already released.
+# A tag can still be pushed by hand.
 on:
   push:
+    branches: [ master ]
     tags:
       - 'v*'
 
+concurrency:
+  group: release
+
 jobs:
+  version:
+    runs-on: ubuntu-latest
+    # Drafts are only listed for a token that can write.
+    permissions:
+      contents: write
+    outputs:
+      tag: ${{ steps.check.outputs.tag }}
+      needed: ${{ steps.check.outputs.needed }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Is this version released yet?
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(sed -n 's/^ *<Version>\([0-9][0-9.]*\)<\/Version> *\r*$/\1/p' SystemCleaner.App/SystemCleaner.App.csproj)
+          if [ -z "$version" ]; then echo "No version in SystemCleaner.App.csproj"; exit 1; fi
+          tag="v$version"
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "$tag" ]; then
+            echo "Tag $GITHUB_REF_NAME does not match version $version"; exit 1
+          fi
+          # Released means the download is there, so a release made on the website still gets built.
+          tags=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(any(.assets[]; .name == "SystemCleaner-win-x64.zip")) | .tag_name')
+          if grep -qxF "$tag" <<< "$tags"; then needed=false; else needed=true; fi
+          echo "$tag, release needed: $needed"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "needed=$needed" >> "$GITHUB_OUTPUT"
+
   publish:
+    needs: version
+    if: needs.version.outputs.needed == 'true'
     runs-on: windows-latest
     permissions:
       contents: write
@@ -36,13 +74,24 @@ jobs:
         run: Compress-Archive -Path publish/win-x64/* -DestinationPath SystemCleaner-win-x64.zip
         shell: pwsh
 
+      - name: Take the notes from the changelog
+        shell: python
+        run: |
+          from pathlib import Path
+          text = Path("CHANGELOG.md").read_text(encoding="utf-8")
+          version = "${{ needs.version.outputs.tag }}"[1:]
+          section = text.split(f"\n## {version} ", 1)[1].split("\n## ", 1)[0].split("\n", 1)[1]
+          Path("notes.md").write_text(section.strip() + "\n", encoding="utf-8")
+
       - name: Create GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.version.outputs.tag }}
         run: |
-          # A release made on the website brings its own tag, so it is already there.
-          gh release view "${{ github.ref_name }}"
+          # A release made on the website is already there, and only needs the download.
+          gh release view $env:TAG
           if ($LASTEXITCODE -ne 0) {
-            gh release create "${{ github.ref_name }}" --verify-tag --title "${{ github.ref_name }}" --notes "See CHANGELOG.md for what changed."
+            gh release create $env:TAG --target ${{ github.sha }} --title $env:TAG --notes-file notes.md
+            if ($LASTEXITCODE -ne 0) { exit 1 }
           }
-          gh release upload "${{ github.ref_name }}" SystemCleaner-win-x64.zip --clobber
+          gh release upload $env:TAG SystemCleaner-win-x64.zip --clobber

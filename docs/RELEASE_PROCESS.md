@@ -9,7 +9,4 @@
    - `dotnet test SystemCleaner.sln -c Release`
    - `dotnet publish SystemCleaner.App/SystemCleaner.App.csproj -c Release -r win-x64 --self-contained false -o publish`
 4. Sign release binaries (Authenticode) once certificates are available.
-5. Create a version tag: `git tag vX.Y.Z`
-6. Push changes and tag: `git push origin master --follow-tags`
-7. The `release.yml` workflow builds the app and puts `SystemCleaner-win-x64.zip` on a new GitHub release.
-8. Draft release notes summarizing highlights, bug fixes, known issues, and VirusTotal quota considerations.
+5. Merge into `master`. The `release.yml` workflow sees that this version has no release yet, runs the tests, builds the app, and publishes `SystemCleaner-win-x64.zip` with its tag. The notes come from that version's section in `CHANGELOG.md`. A version that is already released is not released again.
